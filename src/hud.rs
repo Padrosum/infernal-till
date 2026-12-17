@@ -1,23 +1,37 @@
-//! Ekran yazıları: gün, kota, ruh, saat, elindeki ürün, konuşma kutusu,
-//! nişangâh ve gün sonu raporu. Arayüz tuvalin dışında, tam çözünürlükte.
+//! Ekran arayüzü (DESIGN.md "Kömür defteri"): köşelerde kömür tahta levhalar,
+//! altta portreli parşömen konuşma fişi ve sabır fitili, tuş başlıklı ipuçları,
+//! gün sonu için defter sayfası. Görseller `assets/ui/` (tools/ui.py üretir).
 
+use bevy::image::{ImageLoaderSettings, ImageSampler};
 use bevy::prelude::*;
+use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
+use bevy::ui::widget::NodeImageMode;
 
-use crate::customer::Customer;
+use crate::customer::{Customer, Step};
 use crate::lang::Lang;
 use crate::player::{Aim, Holding};
+use crate::rules::CustomerKind;
 use crate::{DayOver, Popup, ShopRes, Speech};
 
-const INK: Color = Color::srgb(0.96, 0.92, 0.84);
-const BLOOD: Color = Color::srgb(0.95, 0.25, 0.18);
-const GOLD: Color = Color::srgb(1.0, 0.8, 0.3);
-const SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.6);
+/// Koyu zemin üstündeki bütün yazı.
+const BONE: Color = Color::srgb(0.925, 0.863, 0.737);
+/// Parşömen üstündeki yazı.
+const INK: Color = Color::srgb(0.165, 0.09, 0.063);
+/// Yalnız para: ruh, fiyat, satış.
+const EMBER: Color = Color::srgb(0.957, 0.659, 0.227);
+/// Yalnız tehdit, kömür zeminde.
+const BLOOD: Color = Color::srgb(1.0, 0.353, 0.235);
+/// Yalnız tehdit, parşömende.
+const BLOOD_INK: Color = Color::srgb(0.51, 0.086, 0.063);
+const SHADOW: Color = Color::srgba(0.0, 0.0, 0.0, 0.75);
 
 #[derive(Resource)]
-pub struct Fonts {
-    display: Handle<Font>,
+pub struct Ui {
     bold: Handle<Font>,
     regular: Handle<Font>,
+    keycap: Handle<Image>,
+    items: [Handle<Image>; 6],
+    portraits: [Handle<Image>; 7],
 }
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -30,50 +44,170 @@ pub enum Field {
     Speaker,
     Line,
     AimLabel,
-    Hint,
     Popup,
+    ReportTitle,
     Report,
+}
+
+/// Dile bağlı sabit başlık ("İHTAR", "RUH", "ELİNDE").
+#[derive(Component, Clone, Copy)]
+pub enum Caption {
+    Strikes,
+    Souls,
+    Holding,
 }
 
 #[derive(Component)]
 pub struct SpeechBox;
-
 #[derive(Component)]
 pub struct ReportBox;
-
 #[derive(Component)]
-pub struct Patience;
+pub struct HoldingBox;
+#[derive(Component)]
+pub struct HoldingIcon;
+#[derive(Component)]
+pub struct Portrait;
+#[derive(Component)]
+pub struct FuseRow;
+#[derive(Component)]
+pub struct Fuse;
+#[derive(Component)]
+pub struct FuseWarn;
+#[derive(Component)]
+pub struct StrikeSlot(u32);
+#[derive(Component)]
+pub struct HintRow;
 
 fn font(face: &Handle<Font>, px: f32) -> TextFont {
     TextFont { font: face.clone().into(), font_size: FontSize::Px(px), ..default() }
 }
 
-fn label(field: Field, face: &Handle<Font>, px: f32, color: Color) -> impl Bundle {
-    (Text::new(""), font(face, px), TextColor(color), TextShadow { offset: Vec2::splat(2.0), color: SHADOW }, field)
+fn shadow() -> TextShadow {
+    TextShadow { offset: Vec2::splat(2.0), color: SHADOW }
 }
 
-fn abs(left: Val, top: Val, right: Val, bottom: Val) -> Node {
-    Node { position_type: PositionType::Absolute, left, top, right, bottom, ..default() }
+/// Levha ya da parşömen üstündeki yazı: gölgesiz.
+fn text(field: Field, face: &Handle<Font>, px: f32, color: Color) -> impl Bundle {
+    (Text::new(""), font(face, px), TextColor(color), field)
+}
+
+/// Sahnenin üstünde duran yazı: okunsun diye gölgeli.
+fn floating(field: Field, face: &Handle<Font>, px: f32, color: Color) -> impl Bundle {
+    (text(field, face, px, color), shadow())
+}
+
+fn caption(c: Caption, face: &Handle<Font>, px: f32) -> impl Bundle {
+    (Text::new(""), font(face, px), TextColor(BONE.with_alpha(0.72)), c)
+}
+
+fn sliced(image: &Handle<Image>, border: f32) -> ImageNode {
+    ImageNode::new(image.clone()).with_mode(NodeImageMode::Sliced(TextureSlicer {
+        border: BorderRect::all(border),
+        center_scale_mode: SliceScaleMode::Stretch,
+        sides_scale_mode: SliceScaleMode::Stretch,
+        max_corner_scale: 2.0,
+    }))
+}
+
+fn icon(image: &Handle<Image>, px: f32) -> impl Bundle {
+    (Node { width: Val::Px(px), height: Val::Px(px), flex_shrink: 0.0, ..default() }, ImageNode::new(image.clone()))
+}
+
+fn row(gap: f32) -> Node {
+    Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(gap), ..default() }
+}
+
+fn column(gap: f32) -> Node {
+    Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(gap), ..default() }
+}
+
+/// Kömür tahta levha: köşedeki sayaçların kutusu; zemini `bg` ile ilk çocuk.
+fn plank(mut node: Node) -> Node {
+    node.padding = UiRect::axes(Val::Px(18.0), Val::Px(12.0));
+    node
+}
+
+/// 9 dilimli zemin, kutunun ilk çocuğu olarak arkada. Görsel kutunun kendisine
+/// konsa Bevy kutuyu resmin boyunda ölçer, dolgu ve içerik yok sayılır.
+fn bg(image: &Handle<Image>, border: f32) -> impl Bundle {
+    (
+        Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: Val::Px(0.0), ..default() },
+        sliced(image, border),
+    )
 }
 
 pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
-    let fonts = Fonts {
-        display: assets.load("fonts/NotoSerifDisplay-Black.ttf"),
+    let img = |path: &str| -> Handle<Image> {
+        assets
+            .load_builder()
+            .with_settings(|s: &mut ImageLoaderSettings| s.sampler = ImageSampler::nearest())
+            .load(format!("ui/{path}.png"))
+    };
+    let display: Handle<Font> = assets.load("fonts/NotoSerifDisplay-Black.ttf");
+    let ui = Ui {
         bold: assets.load("fonts/NotoSans-Bold.ttf"),
         regular: assets.load("fonts/NotoSans-Regular.ttf"),
+        keycap: img("keycap"),
+        items: ["soul_jar", "lava_potion", "cursed_skull", "matches", "scroll", "pepper"].map(|p| img(&format!("item_{p}"))),
+        portraits: ["red_demon", "eye_beast", "hooded", "imp", "accountant", "skeleton", "glutton"]
+            .map(|k| img(&format!("portrait_{k}"))),
     };
-    let auto = Val::Auto;
+    let (plank_img, parchment, ledger) = (img("plank"), img("parchment"), img("ledger"));
+    let (i_day, i_quota, i_soul, i_clock, i_strike) =
+        (img("icon_day"), img("icon_quota"), img("icon_soul"), img("icon_clock"), img("icon_strike"));
+    let (fuse, ember) = (img("fuse"), img("ember"));
+    // TV güvenli alan yaklaşığı (DESIGN.md "Erişilebilirlik")
+    let edge = Val::Percent(3.0);
+    let top = Val::Percent(3.5);
 
-    commands.spawn((abs(Val::Px(28.0), Val::Px(20.0), auto, auto), label(Field::Day, &fonts.display, 34.0, INK)));
-    commands.spawn((abs(Val::Px(28.0), Val::Px(64.0), auto, auto), label(Field::Quota, &fonts.bold, 22.0, INK)));
-    commands.spawn((abs(auto, Val::Px(20.0), Val::Px(28.0), auto), label(Field::Souls, &fonts.display, 34.0, GOLD)));
+    // sol üst: gün, kota, ihtar kafatasları
     commands.spawn((
-        Node { position_type: PositionType::Absolute, top: Val::Px(22.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() },
-        children![label(Field::Clock, &fonts.bold, 20.0, INK)],
+        plank(Node { position_type: PositionType::Absolute, left: edge, top, ..column(4.0) }),
+        children![
+            bg(&plank_img, 14.0),
+            (row(10.0), children![icon(&i_day, 40.0), text(Field::Day, &display, 30.0, BONE)]),
+            (row(10.0), children![icon(&i_quota, 32.0), text(Field::Quota, &ui.bold, 19.0, BONE)]),
+            (
+                Node { margin: UiRect::top(Val::Px(2.0)), ..row(4.0) },
+                children![
+                    (Node { margin: UiRect::right(Val::Px(6.0)), ..default() }, caption(Caption::Strikes, &ui.bold, 14.0)),
+                    (icon(&i_strike, 26.0), StrikeSlot(1)),
+                    (icon(&i_strike, 26.0), StrikeSlot(2)),
+                    (icon(&i_strike, 26.0), StrikeSlot(3)),
+                ]
+            ),
+        ],
     ));
-    commands.spawn((abs(Val::Px(28.0), auto, auto, Val::Px(24.0)), label(Field::Holding, &fonts.bold, 20.0, INK)));
 
-    // nişangâh ve hedef yazısı
+    // sağ üst: kasa
+    commands.spawn((
+        plank(Node { position_type: PositionType::Absolute, right: edge, top, ..row(12.0) }),
+        children![
+            bg(&plank_img, 14.0),
+            icon(&i_soul, 52.0),
+            (column(0.0), children![caption(Caption::Souls, &ui.bold, 14.0), text(Field::Souls, &display, 38.0, EMBER)]),
+        ],
+    ));
+
+    // üst orta: kapanışa kalan
+    commands.spawn((
+        Node { position_type: PositionType::Absolute, top, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() },
+        children![(plank(row(8.0)), children![bg(&plank_img, 14.0), icon(&i_clock, 30.0), text(Field::Clock, &display, 22.0, BONE)])],
+    ));
+
+    // sol alt: eldeki ürün
+    commands.spawn((
+        plank(Node { position_type: PositionType::Absolute, left: edge, bottom: Val::Percent(4.0), ..row(10.0) }),
+        Visibility::Hidden,
+        HoldingBox,
+        children![
+            bg(&plank_img, 14.0),
+            (icon(&ui.items[0], 44.0), HoldingIcon),
+            (column(0.0), children![caption(Caption::Holding, &ui.bold, 13.0), text(Field::Holding, &ui.bold, 19.0, BONE)]),
+        ],
+    ));
+
+    // nişangâh, hedef etiketi, kısa duyuru
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -85,48 +219,75 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             ..default()
         },
         children![
-            (Node { width: Val::Px(6.0), height: Val::Px(6.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(INK)),
-            (Node { margin: UiRect::top(Val::Px(14.0)), ..default() }, children![label(Field::AimLabel, &fonts.bold, 18.0, GOLD)]),
-            (Node { margin: UiRect::top(Val::Px(6.0)), ..default() }, children![label(Field::Popup, &fonts.display, 28.0, GOLD)]),
+            (
+                Node { width: Val::Px(6.0), height: Val::Px(6.0), border: UiRect::all(Val::Px(1.0)), ..default() },
+                BackgroundColor(BONE),
+                BorderColor::all(Color::BLACK),
+            ),
+            (Node { margin: UiRect::top(Val::Px(14.0)), ..default() }, children![floating(Field::AimLabel, &ui.bold, 18.0, BONE)]),
+            (Node { margin: UiRect::top(Val::Px(6.0)), ..default() }, children![floating(Field::Popup, &display, 28.0, EMBER)]),
         ],
     ));
 
-    // konuşma kutusu
+    // konuşma fişi: portre + ad + replik + sabır fitili
     commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(56.0),
-            width: Val::Percent(100.0),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
+        Node { position_type: PositionType::Absolute, bottom: Val::Px(62.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() },
         children![(
             Node {
-                max_width: Val::Px(760.0),
-                padding: UiRect::axes(Val::Px(22.0), Val::Px(14.0)),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(6.0),
+                width: Val::Px(760.0),
+                max_width: Val::Percent(90.0),
+                padding: UiRect::new(Val::Px(24.0), Val::Px(32.0), Val::Px(28.0), Val::Px(30.0)),
+                column_gap: Val::Px(18.0),
+                align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.02, 0.02, 0.72)),
+            Visibility::Hidden,
             SpeechBox,
             children![
-                label(Field::Speaker, &fonts.bold, 20.0, BLOOD),
-                label(Field::Line, &fonts.regular, 22.0, INK),
+                bg(&parchment, 24.0),
+                (icon(&ui.portraits[0], 96.0), Portrait),
                 (
-                    Node { height: Val::Px(4.0), width: Val::Percent(100.0), ..default() },
-                    BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.1)),
-                    children![(Node { height: Val::Percent(100.0), width: Val::Percent(100.0), ..default() }, BackgroundColor(BLOOD), Patience)],
+                    Node { flex_grow: 1.0, ..column(6.0) },
+                    children![
+                        text(Field::Speaker, &ui.bold, 18.0, BLOOD_INK),
+                        text(Field::Line, &ui.regular, 22.0, INK),
+                        (
+                            Node { margin: UiRect::top(Val::Px(6.0)), height: Val::Px(16.0), ..row(8.0) },
+                            FuseRow,
+                            children![
+                                (
+                                    Node { flex_grow: 1.0, height: Val::Px(8.0), ..default() },
+                                    BackgroundColor(INK.with_alpha(0.18)),
+                                    children![(
+                                        Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::End, ..default() },
+                                        ImageNode::new(fuse).with_mode(NodeImageMode::Stretch),
+                                        Fuse,
+                                        children![(Node { width: Val::Px(16.0), height: Val::Px(16.0), margin: UiRect::right(Val::Px(-8.0)), flex_shrink: 0.0, ..default() }, ImageNode::new(ember))],
+                                    )],
+                                ),
+                                (icon(&i_clock, 18.0), FuseWarn, Visibility::Hidden),
+                            ],
+                        ),
+                    ],
                 ),
             ],
         )],
     ));
+
+    // tuş ipuçları (her değişimde yeniden kurulur)
     commands.spawn((
-        Node { position_type: PositionType::Absolute, bottom: Val::Px(20.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() },
-        children![label(Field::Hint, &fonts.regular, 16.0, Color::srgba(0.96, 0.92, 0.84, 0.7))],
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: Val::Px(20.0),
+            width: Val::Percent(100.0),
+            justify_content: JustifyContent::Center,
+            column_gap: Val::Px(24.0),
+            ..default()
+        },
+        HintRow,
     ));
 
-    // gün sonu raporu
+    // gün sonu ve toptancı: defter sayfası
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -136,16 +297,124 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             justify_content: JustifyContent::Center,
             ..default()
         },
-        BackgroundColor(Color::srgba(0.04, 0.0, 0.0, 0.8)),
+        BackgroundColor(Color::srgba(0.03, 0.01, 0.0, 0.82)),
         Visibility::Hidden,
         ReportBox,
-        children![(label(Field::Report, &fonts.display, 30.0, INK), TextLayout::justify(Justify::Center))],
+        children![(
+            Node { min_width: Val::Px(560.0), padding: UiRect::axes(Val::Px(60.0), Val::Px(48.0)), justify_content: JustifyContent::Center, ..default() },
+            children![
+                bg(&ledger, 28.0),
+                (
+                    Node { align_items: AlignItems::Center, ..column(16.0) },
+                    children![
+                        (text(Field::ReportTitle, &display, 40.0, BLOOD_INK), TextLayout::justify(Justify::Center)),
+                        (text(Field::Report, &ui.bold, 22.0, INK), TextLayout::justify(Justify::Center)),
+                    ],
+                ),
+            ],
+        )],
     ));
-    commands.insert_resource(fonts);
+    commands.insert_resource(ui);
 }
 
+/// Arayüz 1280×720 için ölçüldü; başka pencere boyutunda orantılı büyür/küçülür.
+pub fn scale(window: Single<&Window>, mut ui_scale: ResMut<UiScale>) {
+    let k = (window.width() / 1280.0).min(window.height() / 720.0).clamp(0.6, 3.0);
+    if (ui_scale.0 - k).abs() > 0.01 {
+        ui_scale.0 = k;
+    }
+}
+
+pub fn captions(lang: Res<Lang>, mut q: Query<(&Caption, &mut Text)>) {
+    for (c, mut t) in &mut q {
+        let want = match c {
+            Caption::Strikes => lang.strikes(),
+            Caption::Souls => lang.souls(),
+            Caption::Holding => lang.holding(),
+        };
+        if t.0 != want {
+            t.0 = want.to_string();
+        }
+    }
+}
+
+/// "[R] Zam iste    [Sol tık] Ver" → (tuş, fiil) çiftleri.
+fn parse_hint(s: &str) -> Vec<(&str, &str)> {
+    s.split("    ")
+        .filter_map(|seg| {
+            let (key, verb) = seg.trim().strip_prefix('[')?.split_once(']')?;
+            Some((key, verb.trim()))
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn hints(
+    mut commands: Commands,
+    ui: Res<Ui>,
+    lang: Res<Lang>,
+    holding: Res<Holding>,
+    day_over: Res<DayOver>,
+    customers: Query<&Customer>,
+    orbs: Query<&crate::orb::Orb>,
+    hint_row: Single<Entity, With<HintRow>>,
+    mut last: Local<Option<String>>,
+) {
+    let want = if day_over.0.is_some() {
+        String::new()
+    } else if customers.iter().any(|c| c.step == Step::Paying) {
+        lang.pay_hint(orbs.iter().any(|o| o.inspecting)).to_string()
+    } else {
+        lang.hint(holding.product.is_some()).to_string()
+    };
+    if last.as_deref() == Some(want.as_str()) {
+        return;
+    }
+    let mut parent = commands.entity(*hint_row);
+    parent.despawn_children();
+    for (key, verb) in parse_hint(&want) {
+        parent.with_child((
+            row(7.0),
+            children![
+                (
+                    Node {
+                        min_width: Val::Px(24.0),
+                        min_height: Val::Px(26.0),
+                        padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(2.0), Val::Px(6.0)),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    children![bg(&ui.keycap, 6.0), (Text::new(key), font(&ui.bold, 14.0), TextColor(INK))],
+                ),
+                (Text::new(verb), font(&ui.regular, 16.0), TextColor(BONE), shadow()),
+            ],
+        ));
+    }
+    *last = Some(want);
+}
+
+fn speaker_kind(lang: Lang, who: &str) -> Option<CustomerKind> {
+    CustomerKind::ALL.into_iter().find(|k| lang.customer(*k) == who)
+}
+
+fn show(v: &mut Visibility, on: bool) {
+    let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+    if *v != want {
+        *v = want;
+    }
+}
+
+fn set_image(node: &mut ImageNode, want: &Handle<Image>) {
+    if node.image != *want {
+        node.image = want.clone();
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update(
     lang: Res<Lang>,
+    ui: Res<Ui>,
     shop: Res<ShopRes>,
     holding: Res<Holding>,
     aim: Res<Aim>,
@@ -154,44 +423,52 @@ pub fn update(
     day_over: Res<DayOver>,
     wholesale: Res<crate::Wholesale>,
     customers: Query<&Customer>,
-    orbs: Query<&crate::orb::Orb>,
     mut texts: Query<(&Field, &mut Text, &mut TextColor)>,
-    mut speech_box: Query<&mut Visibility, (With<SpeechBox>, Without<ReportBox>)>,
-    mut report_box: Query<&mut Visibility, (With<ReportBox>, Without<SpeechBox>)>,
-    mut patience: Query<(&mut Node, &mut BackgroundColor), With<Patience>>,
+    mut boxes: ParamSet<(
+        Single<&mut Visibility, With<SpeechBox>>,
+        Single<&mut Visibility, With<ReportBox>>,
+        Single<&mut Visibility, With<HoldingBox>>,
+        Single<&mut Visibility, With<FuseRow>>,
+        Single<&mut Visibility, With<FuseWarn>>,
+    )>,
+    mut images: ParamSet<(
+        Single<&mut ImageNode, With<HoldingIcon>>,
+        Single<&mut ImageNode, With<Portrait>>,
+        Query<(&StrikeSlot, &mut ImageNode)>,
+    )>,
+    mut fuse: Single<&mut Node, With<Fuse>>,
 ) {
     let s = &shop.0;
-    let waiting = customers.iter().find(|c| c.step == crate::customer::Step::Waiting);
+    let lang = *lang;
+    let waiting = customers.iter().find(|c| c.step == Step::Waiting);
     for (field, mut text, mut color) in &mut texts {
         let value = match field {
-            Field::Day => format!("{}: {:02}", lang.day(), s.day),
+            Field::Day => format!("{} {:02}", lang.day(), s.day),
             Field::Quota => {
-                color.0 = if s.earned >= s.quota() { GOLD } else { INK };
-                let strikes = if s.strikes > 0 {
-                    format!("   {} {}/{}", lang.strikes(), s.strikes, crate::rules::MAX_STRIKES)
-                } else {
-                    String::new()
-                };
-                format!("{}: {} / {} {}{strikes}", lang.quota(), s.earned, s.quota(), lang.souls())
+                color.0 = if s.earned >= s.quota() { EMBER } else { BONE };
+                format!("{} {} / {}", lang.quota(), s.earned, s.quota())
             }
-            Field::Souls => format!("{}: {}", lang.souls(), s.wallet),
+            Field::Souls => s.wallet.to_string(),
             Field::Clock => {
                 let left = s.time_left.ceil() as u32;
-                color.0 = if left <= 20 { BLOOD } else { INK };
+                color.0 = if left <= 20 { BLOOD } else { BONE };
                 format!("{} {}:{:02}", lang.closing(), left / 60, left % 60)
             }
-            Field::Holding => format!(
-                "{}: {}",
-                lang.holding(),
-                holding.product.map(|p| lang.product(p)).unwrap_or(lang.nothing())
-            ),
+            Field::Holding => holding.product.map(|p| lang.product(p)).unwrap_or_default().to_string(),
             Field::Speaker => speech.who.clone(),
             Field::Line => speech.line.clone(),
             Field::AimLabel => match *aim {
-                crate::player::Aim::Bin(p) => lang.bin_label(p, s.stock[p.index()]),
-                crate::player::Aim::Thief(_) => lang.thief_label().to_string(),
-                crate::player::Aim::Customer(e) => match customers.get(e) {
-                    Ok(c) if c.step == crate::customer::Step::Waiting => {
+                Aim::Bin(p) => {
+                    color.0 = if s.stock[p.index()] == 0 { BLOOD } else { BONE };
+                    lang.bin_label(p, s.stock[p.index()])
+                }
+                Aim::Thief(_) => {
+                    color.0 = BLOOD;
+                    lang.thief_label().to_string()
+                }
+                Aim::Customer(e) => match customers.get(e) {
+                    Ok(c) if c.step == Step::Waiting => {
+                        color.0 = EMBER;
                         let m = crate::rules::MARKUPS[c.markup];
                         lang.offer(crate::rules::marked_up(c.order.wants.price(), m), m)
                     }
@@ -199,39 +476,56 @@ pub fn update(
                 },
                 _ => String::new(),
             },
-            Field::Hint => {
-                if customers.iter().any(|c| c.step == crate::customer::Step::Paying) {
-                    lang.pay_hint(orbs.iter().any(|o| o.inspecting)).to_string()
+            Field::Popup => {
+                // kazanç akkor, tehdit kan, tarafsız kemik
+                color.0 = if popup.text.contains('+') {
+                    EMBER
+                } else if popup.text == lang.shooed() {
+                    BONE
                 } else {
-                    lang.hint(holding.product.is_some()).to_string()
-                }
+                    BLOOD
+                };
+                popup.text.clone()
             }
-            Field::Popup => popup.text.clone(),
-            Field::Report => match day_over.0 {
-                Some(_) if wholesale.0 => lang.wholesale(s),
-                Some(r) => lang.day_over(&r),
-                None => String::new(),
-            },
+            // sayfanın ilk satırı başlık (tek odak), gerisi defter gövdesi
+            Field::ReportTitle | Field::Report => {
+                let page = match day_over.0 {
+                    Some(_) if wholesale.0 => lang.wholesale(s),
+                    Some(r) => lang.day_over(&r),
+                    None => String::new(),
+                };
+                let (head, body) = page.split_once('\n').unwrap_or((page.as_str(), ""));
+                if *field == Field::ReportTitle { head.to_string() } else { body.trim_start_matches('\n').to_string() }
+            }
         };
         if text.0 != value {
             text.0 = value;
         }
     }
-    if let Ok(mut v) = speech_box.single_mut() {
-        let want = if speech.line.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
-        if *v != want {
-            *v = want;
-        }
+
+    let open = day_over.0.is_none();
+    let frac = waiting.map(|c| (c.left / c.order.patience).clamp(0.0, 1.0));
+    show(&mut boxes.p0(), open && !speech.line.is_empty());
+    show(&mut boxes.p1(), !open);
+    show(&mut boxes.p2(), open && holding.product.is_some());
+    show(&mut boxes.p3(), frac.is_some());
+    show(&mut boxes.p4(), frac.is_some_and(|f| f < 0.3));
+    let w = Val::Percent(frac.unwrap_or(0.0) * 100.0);
+    if fuse.width != w {
+        fuse.width = w;
     }
-    if let Ok(mut v) = report_box.single_mut() {
-        let want = if day_over.0.is_some() { Visibility::Inherited } else { Visibility::Hidden };
-        if *v != want {
-            *v = want;
-        }
+
+    if let Some(p) = holding.product {
+        set_image(&mut images.p0(), &ui.items[p.index()]);
     }
-    if let Ok((mut node, mut bg)) = patience.single_mut() {
-        let frac = waiting.map(|c| (c.left / c.order.patience).clamp(0.0, 1.0)).unwrap_or(0.0);
-        node.width = Val::Percent(frac * 100.0);
-        bg.0 = if frac < 0.3 { BLOOD } else { GOLD };
+    if let Some(k) = speaker_kind(lang, &speech.who) {
+        set_image(&mut images.p1(), &ui.portraits[k.index()]);
+    }
+    for (slot, mut img) in &mut images.p2() {
+        // dolu yuva kemik, boş yuva kararmış; renk tek kanal değil, yuva sayısı da okunur
+        let want = if slot.0 <= s.strikes { Color::WHITE } else { Color::srgba(0.42, 0.3, 0.24, 0.85) };
+        if img.color != want {
+            img.color = want;
+        }
     }
 }

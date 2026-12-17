@@ -246,13 +246,6 @@ impl Lang {
         }
     }
 
-    pub fn nothing(self) -> &'static str {
-        match self {
-            Lang::Tr => "boş",
-            Lang::En => "nothing",
-        }
-    }
-
     pub fn hint(self, holding: bool) -> &'static str {
         match (self, holding) {
             (Lang::Tr, false) => "[Sol tık] Ürünü al    [Esc] Fareyi bırak",

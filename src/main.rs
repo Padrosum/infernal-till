@@ -152,6 +152,9 @@ fn main() {
                 clock,
                 fade_texts,
                 hud::update,
+                hud::hints,
+                hud::captions,
+                hud::scale,
                 sound::play,
             )
                 .chain(),

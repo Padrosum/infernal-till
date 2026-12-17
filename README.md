@@ -92,6 +92,23 @@ PS2 görüntü hattı (`src/ps2.rs`, `assets/shaders/ps2.wesl`) Necrom'dan
 alındı: sahne ≈400 satırlık tuvale çizilir, 15 bit renk, Bayer dither, tane ve
 vinyetle pencereye keskin büyütülür.
 
+### Arayüz
+
+Arayüzün tasarım dili [`DESIGN.md`](DESIGN.md): "Kömür defteri". Sayaçlar kömür
+tahta levhalarda, konuşma portreli parşömen fişte, sabır yanan fitilde, gün
+sonu hesabı defter sayfasında. Renkler sınırlı: akkor yalnız parayı, kan yalnız
+tehdidi gösterir. Kurallar
+[anti-slop](https://github.com/miqdadbadjuber/anti-slop) (MIT) ve
+[get-design-done oyun kalıpları](https://github.com/hegemonart/get-design-done)
+(MIT) üzerine kurulu. Simgeler ve 7 müşteri portresi oyunun kendi
+modellerinden çekilir:
+
+```bash
+blender -b -P blender/ui.py   # ham çekimler → renders/ui/
+python3 tools/ui.py           # PS2 dither, levha/parşömen dokuları → assets/ui/
+python3 tools/ui_lint.py      # uzun tire, palet ve WCAG kontrast denetimi
+```
+
 ## Yol haritası
 
 - **Faz 0 · İskelet** ✅ tezgâh, FPS bakış, PS2 hattı, al-ver, 3 müşteri, gün/kota
