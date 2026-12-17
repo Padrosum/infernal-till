@@ -1,5 +1,5 @@
 """DESIGN.md teslim kapısının otomatik kısmı:
-- oyuncunun gördüğü metinde (src/lang.rs) uzun tire yok (anti-slop R-02),
+- oyuncunun gördüğü metinde (src/lang.rs, story.rs, menu.rs) uzun tire yok (anti-slop R-02),
 - hud.rs renk sabitleri DESIGN.md paletinin dışına çıkmıyor (R-29),
 - yazı/zemin çiftleri WCAG AA (4.5:1) üstünde (R-25).
 
@@ -39,13 +39,15 @@ def ratio(a, b):
 
 def main():
     fail = 0
-    lang = open(os.path.join(ROOT, "src", "lang.rs"), encoding="utf-8").read()
-    for i, line in enumerate(lang.splitlines(), 1):
-        if "—" in line and not line.strip().startswith("//"):
-            print(f"FAIL R-02 uzun tire: src/lang.rs:{i}")
-            fail += 1
+    for name in ("lang.rs", "story.rs", "menu.rs"):
+        text = open(os.path.join(ROOT, "src", name), encoding="utf-8").read()
+        for i, line in enumerate(text.splitlines(), 1):
+            # yorumlar ve testteki denetim satırı hariç
+            if "—" in line and not line.strip().startswith("//") and "contains('—')" not in line:
+                print(f"FAIL R-02 uzun tire: src/{name}:{i}")
+                fail += 1
     hud = open(os.path.join(ROOT, "src", "hud.rs"), encoding="utf-8").read()
-    for name in re.findall(r"^const (\w+): Color", hud, re.M):
+    for name in re.findall(r"^(?:pub\(crate\) )?const (\w+): Color", hud, re.M):
         if name not in PALETTE:
             print(f"FAIL R-29 palet dışı renk: {name}")
             fail += 1

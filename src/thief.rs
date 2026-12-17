@@ -60,13 +60,18 @@ pub fn run(
     mut popup: ResMut<Popup>,
     mut sfx: ResMut<Sfx>,
     shot: Res<crate::Shot>,
+    story: Res<crate::story::Story>,
 ) {
     if plan.day != shop.0.day {
         plan.day = shop.0.day;
-        plan.at = if shot.active() { None } else { shop.0.thief_at() };
+        plan.at = if shot.active() {
+            None
+        } else {
+            shop.0.thief_at()
+        };
         return;
     }
-    let open = shop.0.open() && day_over.0.is_none();
+    let open = shop.0.open() && day_over.0.is_none() && !story.telling();
     if open && plan.at.is_some_and(|at| shop.0.time_left <= at) {
         plan.at = None;
         // tezgâhtaki (oyuncunun önündeki) dolu yığınlardan biri
@@ -79,7 +84,12 @@ pub fn run(
             let (target, at) = full[shop.0.roll(full.len())];
             let spot = Vec3::new(at.x, 0.62, at.z - 0.42);
             commands.spawn((
-                Thief { target, spot, step: Step::Coming, timer: 0.0 },
+                Thief {
+                    target,
+                    spot,
+                    step: Step::Coming,
+                    timer: 0.0,
+                },
                 WorldAssetRoot(kit.customer(CustomerKind::Imp)),
                 Transform::from_translation(ENTER).with_scale(Vec3::splat(SCALE)),
             ));
@@ -128,7 +138,9 @@ pub fn shoo(
     mut popup: ResMut<Popup>,
     mut sfx: ResMut<Sfx>,
 ) {
-    let grabbed = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
+    let grabbed = cursor
+        .single()
+        .is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     if !grabbed || !mouse.just_pressed(MouseButton::Left) {
         return;
     }
@@ -156,7 +168,9 @@ fn fly(t: &mut Transform, to: Vec3, dt: f32) -> bool {
     t.translation += dir * step;
     let flat = Vec3::new(dir.x, 0.0, dir.z);
     if flat.length_squared() > 1e-4 {
-        t.rotation = Transform::IDENTITY.looking_to(-flat.normalize(), Vec3::Y).rotation;
+        t.rotation = Transform::IDENTITY
+            .looking_to(-flat.normalize(), Vec3::Y)
+            .rotation;
     }
     false
 }

@@ -18,6 +18,27 @@ kovalayabilirsin. Gün sonunda yönetimin kotası, haraç defteri ve Mammon'un
 gece toptancısı bekler. Üç kez kotayı kaçırırsan kovulursun; cehennemde
 kovulmanın ne demek olduğunu öğrenmek istemezsin.
 
+## Hikâye
+
+Ne iyi bir insandın ne kötü; sıradan biriydin. Öldün ve varlıktan, Janlon'dan
+koptun. Düştüğün yer onun karşıtı: yokluğun ülkesi **Janlonala**, Lucifer'ın
+göklerden sürüldüğü gün gölgenin içinde kurduğu cehennem. Ateş, kazan, zincir
+bekliyordun; kapıdaki muhasebeci iblis dosyana tek bir damga bastı:
+**cezası satış**.
+
+Hikâye günlere yayılır. Her sabah dükkânı açmadan önce biri tezgâha uğrar:
+dosyanı tutan muhasebeci, dükkânın sahibi Mammon, Göksel Savaş'tan kalma bir
+kızıl iblis, Azazel'in büyüsünü bilen kukuletalı, Baal'in bereket satan
+elçisi... ve bastığı yerde kükürdün arasından çiçek açan bir yabancı. Gün
+içinde müşteriler de ağızlarından bir şeyler kaçırır. Arka plan, Padrosum'un
+[Yeni Yaratılış](https://github.com/Padrosum/Padrosum/blob/main/Yeni%20Yarat%C4%B1l%C4%B1%C5%9F.md)
+anlatısına dayanır.
+
+| | |
+|---|---|
+| ![Giriş ekranı](docs/ekran/title.jpg) | ![Önsöz](docs/ekran/onsoz.jpg) |
+| ![Ana menü](docs/ekran/menu.jpg) | ![Birinci gün: muhasebeci iblis](docs/ekran/gun1.jpg) |
+
 ## Ekran görüntüleri
 
 | | |
@@ -63,8 +84,8 @@ kovulmanın ne demek olduğunu öğrenmek istemezsin.
 | R | Nişandaki müşteriden zam iste |
 | F / E / Q | Ruh küresini incele / kabul et / sahte diye reddet |
 | 1–6, Shift | Gece toptancısında bir / beş tane al |
-| Enter | Gün sonundan sonra devam |
-| Esc | İmleci bırak |
+| Boşluk / Enter | Konuşmada sonraki cümle, gün sonundan sonra devam |
+| Esc | Menü (oyun durur), önsözü geç |
 
 ## İndirme ve kurulum
 
@@ -75,7 +96,7 @@ kovulmanın ne demek olduğunu öğrenmek istemezsin.
 - **Windows 10/11:** `InfernalTill-<sürüm>-windows-x64-setup.exe`. Kurulum
   imzasız olduğu için SmartScreen'de "Ek bilgi, Yine de çalıştır" gerekir.
 
-Dil: varsayılan Türkçe; İngilizce için `INFERNAL_LANG=en`.
+Dil: ana menüden Türkçe / English (başlangıç için `INFERNAL_LANG=en` da olur).
 
 ## In English
 
@@ -84,8 +105,11 @@ your sentence is to work the till. Demons line up at your counter and ask for
 soul jars, lava potions and cursed skulls. Grab the right item, hand it over,
 mark the price up if you dare, inspect suspicious soul orbs for counterfeits
 and shoo away the thieving imp. At night, pay your tribute and restock from
-Mammon's wholesale. Miss the quota three times and you are fired. Linux
-(AppImage) and Windows (installer). Set `INFERNAL_LANG=en` for English.
+Mammon's wholesale. Miss the quota three times and you are fired. Each
+morning someone drops by before opening: your file clerk, Mammon himself, a
+veteran of the War in Heaven, Baal's envoy, and a stranger who makes flowers
+bloom in the sulphur. Linux (AppImage) and Windows (installer). Switch the
+language to English from the main menu.
 
 ## Geliştirme
 
@@ -104,6 +128,8 @@ Ortam değişkenleri:
 | `INFERNAL_SHOT_KIND=0..6` | Çekimde gelecek müşteri tipi (kızıl, göz, kukuleta, imp, muhasebeci, iskelet, obur) |
 | `INFERNAL_SHOT_SCENE=orb\|thief\|wholesale` | Çekimde sahte küre muayenesi, hırsız imp ya da gece toptancısı |
 | `INFERNAL_SHOT_FIRED=1` | Çekimde gün hemen biter, kovulma ekranı görünür |
+| `INFERNAL_SHOT_SCREEN=title\|menu\|prologue\|story` | Çekimde giriş, menü, önsöz kartı (`INFERNAL_SHOT_CARD=0..5`) ya da gün başı konuşması |
+| `INFERNAL_SHOT_DAY=6` | Çekimde günü seçer (gün başı konuşmasıyla birlikte) |
 | `INFERNAL_SHOT_YAW=3.14` | Çekimde arkaya, duvar rafına bak |
 | `INFERNAL_RES=480x360` | PS2 tuval çözünürlüğünü zorlar |
 | `INFERNAL_FPS=1` | Beş saniyede bir kare hızı |
@@ -160,7 +186,8 @@ python3 tools/ui_lint.py      # uzun tire, palet ve WCAG kontrast denetimi
   ödemelerin %40'ı ruh küresiyle, sahtesinin kusuru muayenede görülür (yeşil ışık, çatlak,
   "LİMBO" damgası, titreme); 2. günden itibaren hırsız imp
 - **Faz 3 · Atmosfer**: ses, müşteri animasyonları, daha fazla diyalog
-- **Faz 4 · İçerik**: 10–15 günlük kampanya, olaylar, son
+- **Faz 4 · İçerik** 🔨 giriş ekranı, ana menü, önsöz ✅; 8 günlük gün başı konuşmaları ve
+  günle açılan müşteri dedikoduları ✅; kampanyanın sonu, olaylar
 - **Faz 5 · Yayın**: ayarlar, kayıt, gamepad, itch.io demosu
 
 Fontlar: Noto (SIL OFL, `assets/fonts/OFL.txt`).

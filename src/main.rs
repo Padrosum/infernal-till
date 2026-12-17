@@ -10,21 +10,23 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod customer;
-mod orb;
-mod thief;
 mod hud;
 mod lang;
+mod menu;
+mod orb;
 mod player;
 mod ps2;
 mod rules;
 mod sound;
+mod story;
+mod thief;
 mod world;
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy::prelude::*;
-use bevy::render::view::screenshot::{save_to_disk, Screenshot};
+use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{CursorGrabMode, CursorOptions, PresentMode, WindowResolution};
 
 use lang::Lang;
@@ -86,15 +88,60 @@ impl Shot {
     /// Çekimde gelecek müşteri: `INFERNAL_SHOT_KIND=0..6` (`CustomerKind::ALL` sırası).
     pub fn forced_kind(&self) -> Option<rules::CustomerKind> {
         self.path.as_ref()?;
-        let i = std::env::var("INFERNAL_SHOT_KIND").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        let i = std::env::var("INFERNAL_SHOT_KIND")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(0);
         rules::CustomerKind::ALL.get(i).copied()
     }
 }
 
+/// Arayüz görselleri PS2 keskinliğinde (en yakın komşu) yüklenir.
+pub fn image_nearest(assets: &AssetServer, path: &str) -> Handle<Image> {
+    use bevy::image::{ImageLoaderSettings, ImageSampler};
+    assets
+        .load_builder()
+        .with_settings(|s: &mut ImageLoaderSettings| s.sampler = ImageSampler::nearest())
+        .load(path.to_string())
+}
+
+/// `INFERNAL_SHOT_SCREEN=title|menu|prologue|story`: çekimde açılış ekranları;
+/// story gün başı konuşmasını gösterir (`INFERNAL_SHOT_DAY` ile gün seçilir).
+fn shot_screen(shot_mode: bool) -> (menu::Screen, bool) {
+    if !shot_mode {
+        return (menu::Screen::Title, true);
+    }
+    match std::env::var("INFERNAL_SHOT_SCREEN").ok().as_deref() {
+        Some("title") => (menu::Screen::Title, false),
+        Some("menu") => (menu::Screen::Menu, false),
+        Some("prologue") => (
+            menu::Screen::Prologue(
+                std::env::var("INFERNAL_SHOT_CARD")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(3),
+            ),
+            false,
+        ),
+        Some("story") => (menu::Screen::Playing, true),
+        _ => (menu::Screen::Playing, false),
+    }
+}
+
 fn main() {
-    let shot_path = std::env::var("INFERNAL_SHOT").ok().filter(|s| !s.is_empty());
+    let shot_path = std::env::var("INFERNAL_SHOT")
+        .ok()
+        .filter(|s| !s.is_empty());
     let shot_mode = shot_path.is_some();
-    let seed = if shot_mode { 2 } else { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(7) };
+    let (screen, story_on) = shot_screen(shot_mode);
+    let seed = if shot_mode {
+        2
+    } else {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(7)
+    };
 
     App::new()
         .add_plugins(
@@ -103,7 +150,11 @@ fn main() {
                     primary_window: Some(Window {
                         name: Some("infernal-till".into()),
                         title: "Infernal Till".into(),
-                        resolution: if shot_mode { WindowResolution::new(1600, 1200) } else { WindowResolution::new(1280, 720) },
+                        resolution: if shot_mode {
+                            WindowResolution::new(1600, 1200)
+                        } else {
+                            WindowResolution::new(1280, 720)
+                        },
                         // çekimde sabit boy: döşeyen pencere yöneticileri pencereyi yüzdürür, kadraj 4:3 kalır
                         resizable: !shot_mode,
                         present_mode: if shot_mode || std::env::var("INFERNAL_NOVSYNC").is_ok() {
@@ -114,19 +165,30 @@ fn main() {
                         ..default()
                     }),
                     primary_cursor_options: Some(CursorOptions {
-                        visible: shot_mode,
-                        grab_mode: if shot_mode { CursorGrabMode::None } else { CursorGrabMode::Locked },
+                        // imleç menüde serbest; dükkâna girince kilitlenir
+                        visible: true,
+                        grab_mode: CursorGrabMode::None,
                         ..default()
                     }),
                     ..default()
                 })
-                .set(AssetPlugin { file_path: resolve_assets_path(), ..default() }),
+                .set(AssetPlugin {
+                    file_path: resolve_assets_path(),
+                    ..default()
+                }),
         )
         .add_plugins(ps2::Ps2Plugin)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Lang::from_env())
         .insert_resource(ShopRes(shot_shop(seed)))
-        .insert_resource(Shot { path: shot_path, stage: 0 })
+        .insert_resource(Shot {
+            path: shot_path,
+            stage: 0,
+        })
+        .insert_resource(screen)
+        .insert_resource(menu::Started(shot_mode))
+        .insert_resource(story::Story::new(story_on))
+        .add_message::<menu::NewGame>()
         .init_resource::<DayOver>()
         .init_resource::<Wholesale>()
         .init_resource::<thief::Plan>()
@@ -135,32 +197,65 @@ fn main() {
         .init_resource::<player::Look>()
         .init_resource::<player::Aim>()
         .init_resource::<player::Holding>()
-        .add_systems(Startup, (world::spawn_world, customer::setup, hud::setup, sound::setup).chain())
         .add_systems(
-            Update,
+            Startup,
             (
-                player::grab_cursor,
-                player::walk,
-                player::look,
-                player::aim,
-                autopilot,
-                player::interact,
-                orb::decide,
-                thief::shoo,
-                customer::flow,
-                thief::run,
-                clock,
-                fade_texts,
-                hud::update,
-                hud::hints,
-                hud::captions,
-                hud::scale,
-                sound::play,
+                world::spawn_world,
+                customer::setup,
+                hud::setup,
+                menu::setup,
+                sound::setup,
             )
                 .chain(),
         )
-        .add_systems(Update, (world::animate,
-                world::no_view_shadows, world::show_stock, orb::animate, customer::find_heads, customer::animate, player::bob_held, shot_capture, stage_scene))
+        .add_systems(
+            Update,
+            (
+                (
+                    player::grab_cursor,
+                    player::walk,
+                    player::look,
+                    player::aim,
+                    autopilot,
+                    player::interact,
+                    orb::decide,
+                    thief::shoo,
+                    customer::flow,
+                    thief::run,
+                    story::tell,
+                    clock,
+                    fade_texts,
+                )
+                    .chain()
+                    .run_if(menu::playing),
+                (
+                    menu::input,
+                    menu::new_game,
+                    menu::show,
+                    hud::update,
+                    hud::hints,
+                    hud::captions,
+                    hud::scale,
+                    sound::play,
+                )
+                    .chain(),
+            )
+                .chain(),
+        )
+        .add_systems(
+            Update,
+            (
+                world::animate,
+                world::no_view_shadows,
+                world::show_stock,
+                orb::animate,
+                customer::find_heads,
+                customer::animate,
+                player::bob_held,
+                shot_capture,
+                stage_scene,
+            ),
+        )
         .run();
 }
 
@@ -168,9 +263,17 @@ fn main() {
 /// kovulma ekranı görünür.
 fn shot_shop(seed: u64) -> Shop {
     let mut shop = Shop::new(seed);
-    if std::env::var_os("INFERNAL_SHOT").is_some() && std::env::var_os("INFERNAL_SHOT_FIRED").is_some() {
+    if std::env::var_os("INFERNAL_SHOT").is_some()
+        && std::env::var_os("INFERNAL_SHOT_FIRED").is_some()
+    {
         shop.strikes = rules::MAX_STRIKES - 1;
         shop.time_left = 3.0;
+    }
+    if let Some(day) = std::env::var("INFERNAL_SHOT_DAY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        shop.day = day;
     }
     shop
 }
@@ -183,17 +286,33 @@ fn clock(
     mut over: ResMut<DayOver>,
     mut wholesale: ResMut<Wholesale>,
     mut sfx: ResMut<sound::Sfx>,
+    story: Res<story::Story>,
 ) {
     if over.0.is_some() {
         let enter = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter);
         if wholesale.0 {
             // gece toptancısı: 1-6 bir tane, Shift ile beşli
-            const DIGITS: [KeyCode; 6] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+            const DIGITS: [KeyCode; 6] = [
+                KeyCode::Digit1,
+                KeyCode::Digit2,
+                KeyCode::Digit3,
+                KeyCode::Digit4,
+                KeyCode::Digit5,
+                KeyCode::Digit6,
+            ];
             let many = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
             for (i, key) in DIGITS.into_iter().enumerate() {
                 if keys.just_pressed(key) {
                     let ok = shop.0.buy(Product::ALL[i], if many { 5 } else { 1 });
-                    sfx.play(if ok { sound::Cue::Sale } else { sound::Cue::Wrong }, 0.6, if ok { 1.2 } else { 1.0 });
+                    sfx.play(
+                        if ok {
+                            sound::Cue::Sale
+                        } else {
+                            sound::Cue::Wrong
+                        },
+                        0.6,
+                        if ok { 1.2 } else { 1.0 },
+                    );
                 }
             }
             if enter {
@@ -211,6 +330,10 @@ fn clock(
                 wholesale.0 = true;
             }
         }
+        return;
+    }
+    if story.telling() {
+        // gün başı konuşması sürerken dükkân kapısı kapalı, saat durur
         return;
     }
     let before = shop.0.time_left.ceil();
@@ -258,7 +381,10 @@ fn autopilot(
         queue.wait = queue.wait.min(0.2);
     }
     // `INFERNAL_SHOT_YAW=3.14` arkaya (duvar rafına) bakar
-    look.yaw = std::env::var("INFERNAL_SHOT_YAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    look.yaw = std::env::var("INFERNAL_SHOT_YAW")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
     look.pitch = if look.yaw.abs() > 1.0 { -0.3 } else { -0.1 };
     if holding.product.is_none()
         && shot_scene().as_deref() != Some("orb")
@@ -308,12 +434,25 @@ fn stage_scene(
             *done = true;
         }
         Some("orb") if t > 5.0 => {
-            if let Some(mut c) = customers.iter_mut().find(|c| c.step == customer::Step::Waiting)
+            if let Some(mut c) = customers
+                .iter_mut()
+                .find(|c| c.step == customer::Step::Waiting)
                 && let Ok(cam) = camera.single()
             {
                 let sale = rules::Sale { price: 50, tip: 0 };
-                orb::place(&mut commands, &kit, &mut c, sale, Some(rules::Flaw::Stamp), Some(cam));
-                speech.say(lang.customer(c.order.kind), lang.pays_with_orb(1).to_string(), 99.0);
+                orb::place(
+                    &mut commands,
+                    &kit,
+                    &mut c,
+                    sale,
+                    Some(rules::Flaw::Stamp),
+                    Some(cam),
+                );
+                speech.say(
+                    lang.customer(c.order.kind),
+                    lang.pays_with_orb(1).to_string(),
+                    99.0,
+                );
                 *done = true;
             }
         }
@@ -327,7 +466,9 @@ fn shot_capture(mut commands: Commands, time: Res<Time>, mut shot: ResMut<Shot>)
     };
     let t = time.elapsed_secs();
     if shot.stage == 0 && t > 7.0 {
-        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path));
         shot.stage = 1;
     } else if shot.stage == 1 && t > 8.5 {
         commands.write_message(AppExit::Success);
@@ -336,8 +477,14 @@ fn shot_capture(mut commands: Commands, time: Res<Time>, mut shot: ResMut<Shot>)
 }
 
 fn resolve_assets_path() -> String {
-    let exe_assets = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("assets")));
-    let candidates = [Some(Path::new("assets").to_path_buf()), exe_assets, Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"))];
+    let exe_assets = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("assets")));
+    let candidates = [
+        Some(Path::new("assets").to_path_buf()),
+        exe_assets,
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")),
+    ];
     for candidate in candidates.into_iter().flatten() {
         if let Ok(path) = candidate.canonicalize()
             && path.is_dir()
@@ -345,5 +492,8 @@ fn resolve_assets_path() -> String {
             return path.to_string_lossy().into_owned();
         }
     }
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").to_string_lossy().into_owned()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets")
+        .to_string_lossy()
+        .into_owned()
 }

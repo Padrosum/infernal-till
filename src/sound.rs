@@ -41,6 +41,25 @@ pub struct Sfx {
 }
 
 impl Sfx {
+    /// Testler için: ses dosyası yüklemeyen, sessiz kuyruk.
+    #[cfg(test)]
+    pub fn silent() -> Self {
+        Sfx {
+            muted: true,
+            queue: Vec::new(),
+            steps: Vec::new(),
+            customer_steps: Vec::new(),
+            pickup: default(),
+            putback: default(),
+            sale: default(),
+            wrong: default(),
+            tick: default(),
+            day_end: default(),
+            voices: std::array::from_fn(|_| std::array::from_fn(|_| default())),
+            turn: 0,
+        }
+    }
+
     /// Sesi kuyruğa atar. `volume` 0..1, `speed` perde/hız çarpanı.
     pub fn play(&mut self, cue: Cue, volume: f32, speed: f32) {
         if !self.muted && volume > 0.01 {

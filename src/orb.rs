@@ -7,7 +7,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::customer::{Customer, Pending, Step};
 use crate::lang::Lang;
-use crate::rules::{Flaw, Sale, BOUNTY};
+use crate::rules::{BOUNTY, Flaw, Sale};
 use crate::sound::{Cue, Sfx};
 use crate::world::{Kit, MainCamera};
 use crate::{Popup, ShopRes, Speech};
@@ -26,10 +26,21 @@ pub struct Orb {
 
 /// Satış onaylandı ama ödeme küreyle: küreyi tezgâha koy, müşteriyi beklet.
 /// `inspect_on` verilirse küre doğrudan o kameranın önünde, muayenede açılır.
-pub fn place(commands: &mut Commands, kit: &Kit, c: &mut Customer, sale: Sale, fake: Option<Flaw>, inspect_on: Option<Entity>) {
+pub fn place(
+    commands: &mut Commands,
+    kit: &Kit,
+    c: &mut Customer,
+    sale: Sale,
+    fake: Option<Flaw>,
+    inspect_on: Option<Entity>,
+) {
     let orb = commands
         .spawn((
-            Orb { flicker: fake == Some(Flaw::Flicker), inspecting: inspect_on.is_some(), spin: 0.0 },
+            Orb {
+                flicker: fake == Some(Flaw::Flicker),
+                inspecting: inspect_on.is_some(),
+                spin: 0.0,
+            },
             WorldAssetRoot(kit.orb(fake)),
             match inspect_on {
                 Some(_) => Transform::from_translation(INSPECT).with_scale(Vec3::splat(1.05)),
@@ -59,7 +70,9 @@ pub fn decide(
     mut popup: ResMut<Popup>,
     mut sfx: ResMut<Sfx>,
 ) {
-    let grabbed = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
+    let grabbed = cursor
+        .single()
+        .is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     if !grabbed {
         return;
     }
@@ -95,7 +108,10 @@ pub fn decide(
     let roll = shop.0.roll(8);
     if accept {
         shop.0.credit(p.sale, p.fake.is_some());
-        speech.say(who, lang.thanks(kind, c.order.wants, roll), 3.5);
+        match crate::story::rumor(*lang, kind, shop.0.day, shop.0.roll(100)) {
+            Some(gossip) => speech.say(who, gossip, 5.5),
+            None => speech.say(who, lang.thanks(kind, c.order.wants, roll), 3.5),
+        }
         popup.show(lang.sold(p.sale.price, p.sale.tip));
         sfx.play(Cue::Sale, 0.8, 1.0);
         sfx.play(Cue::Happy(kind), 0.75, 1.0);
@@ -129,7 +145,11 @@ pub fn animate(time: Res<Time>, mut orbs: Query<(&mut Orb, &mut Transform, &mut 
         tr.rotation = Quat::from_rotation_y(orb.spin.sin() * 0.6);
         if orb.flicker {
             let on = (t * 23.0).sin() + (t * 7.3).sin() * 0.8 > -0.9;
-            let want = if on { Visibility::Inherited } else { Visibility::Hidden };
+            let want = if on {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
             if *vis != want {
                 *vis = want;
             }

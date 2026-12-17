@@ -7,9 +7,9 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::customer::{Customer, Step};
 use crate::lang::Lang;
-use crate::rules::{Haggle, Payment, Product, MARKUPS};
+use crate::rules::{Haggle, MARKUPS, Payment, Product};
 use crate::sound::{Cue, Sfx};
-use crate::world::{Bin, Hands, Kit, MainCamera, EYE, HOLD};
+use crate::world::{Bin, EYE, HOLD, Hands, Kit, MainCamera};
 use crate::{Popup, ShopRes, Speech};
 
 const SENSITIVITY: f32 = 0.0022;
@@ -40,12 +40,25 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Self { yaw: 0.0, pitch: -0.18, pos: EYE, stride: 0.0, sway: 0.0, walked: 0.0 }
+        Self {
+            yaw: 0.0,
+            pitch: -0.18,
+            pos: EYE,
+            stride: 0.0,
+            sway: 0.0,
+            walked: 0.0,
+        }
     }
 }
 
 /// WASD: bakılan yöne göre yürüyüş, kulübe duvarlarına ve tezgâha çarpar.
-pub fn walk(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut look: ResMut<Look>, mut sfx: ResMut<Sfx>, shot: Res<crate::Shot>) {
+pub fn walk(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut look: ResMut<Look>,
+    mut sfx: ResMut<Sfx>,
+    shot: Res<crate::Shot>,
+) {
     if shot.active() {
         return;
     }
@@ -107,7 +120,6 @@ pub struct HeldModel;
 /// Pencereye tıklayınca fare kilitlenir, Esc bırakır.
 pub fn grab_cursor(
     mouse: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
     shot: Res<crate::Shot>,
 ) {
@@ -121,10 +133,6 @@ pub fn grab_cursor(
         cursor.grab_mode = CursorGrabMode::Locked;
         cursor.visible = false;
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        cursor.grab_mode = CursorGrabMode::None;
-        cursor.visible = true;
-    }
 }
 
 pub fn look(
@@ -133,7 +141,9 @@ pub fn look(
     mut look: ResMut<Look>,
     mut camera: Query<&mut Transform, With<MainCamera>>,
 ) {
-    let grabbed = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
+    let grabbed = cursor
+        .single()
+        .is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     if grabbed {
         look.yaw = (look.yaw - motion.delta.x * SENSITIVITY).rem_euclid(std::f32::consts::TAU);
         look.pitch = (look.pitch - motion.delta.y * SENSITIVITY).clamp(PITCH_MIN, PITCH_MAX);
@@ -143,7 +153,12 @@ pub fn look(
         let phase = look.walked / STRIDE * std::f32::consts::PI;
         let bob = Vec3::Y * (phase.sin().abs() * 0.035 - 0.0175) * look.sway;
         t.translation = look.pos + bob;
-        t.rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, phase.cos() * 0.006 * look.sway);
+        t.rotation = Quat::from_euler(
+            EulerRot::YXZ,
+            look.yaw,
+            look.pitch,
+            phase.cos() * 0.006 * look.sway,
+        );
     }
 }
 
@@ -220,7 +235,9 @@ pub fn interact(
     shot: Res<crate::Shot>,
     mut sfx: ResMut<Sfx>,
 ) {
-    let grabbed = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
+    let grabbed = cursor
+        .single()
+        .is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     if !grabbed || shot.active() {
         return;
     }
@@ -282,8 +299,28 @@ pub fn interact(
                             Payment::Coins => {
                                 shop.0.credit(sale, false);
                                 c.step = Step::Leaving;
-                                let line = if markup > 0 { lang.haggle(order.kind, true, roll) } else { lang.thanks(order.kind, order.wants, roll) };
-                                speech.say(who, line, 3.5);
+                                let gossip = crate::story::rumor(
+                                    *lang,
+                                    order.kind,
+                                    shop.0.day,
+                                    shop.0.roll(100),
+                                );
+                                let line = if markup > 0 {
+                                    lang.haggle(order.kind, true, roll)
+                                } else {
+                                    gossip.clone().unwrap_or_else(|| {
+                                        lang.thanks(order.kind, order.wants, roll)
+                                    })
+                                };
+                                speech.say(
+                                    who,
+                                    line,
+                                    if gossip.is_some() && markup == 0 {
+                                        5.5
+                                    } else {
+                                        3.5
+                                    },
+                                );
                                 popup.show(lang.sold(sale.price, sale.tip));
                                 sfx.play(Cue::Sale, 0.8, 1.0);
                                 sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
@@ -327,7 +364,12 @@ pub fn interact(
 
 pub fn take(commands: &mut Commands, kit: &Kit, holding: &mut Holding, p: Product, camera: Entity) {
     let model = commands
-        .spawn((HeldModel, WorldAssetRoot(kit.product(p)), Transform::from_translation(HOLD), ChildOf(camera)))
+        .spawn((
+            HeldModel,
+            WorldAssetRoot(kit.product(p)),
+            Transform::from_translation(HOLD),
+            ChildOf(camera),
+        ))
         .id();
     holding.product = Some(p);
     holding.model = Some(model);
@@ -342,7 +384,7 @@ fn return_held(commands: &mut Commands, holding: &mut Holding, shop: &mut ShopRe
 }
 
 /// Eldeki ürün müşteriye geçti (stoktan zaten düşmüştü).
-fn drop_held(commands: &mut Commands, holding: &mut Holding) {
+pub fn drop_held(commands: &mut Commands, holding: &mut Holding) {
     if let Some(m) = holding.model.take() {
         commands.entity(m).despawn();
     }
@@ -364,7 +406,11 @@ pub fn bob_held(
     }
     for (mut tr, mut vis) in &mut hands {
         tr.translation = bob;
-        let want = if holding.product.is_some() { Visibility::Inherited } else { Visibility::Hidden };
+        let want = if holding.product.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
         if *vis != want {
             *vis = want;
         }

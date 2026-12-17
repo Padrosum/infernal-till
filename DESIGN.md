@@ -86,6 +86,20 @@ simgenin içerikle bağı:
 
 Simge her zaman yazıyla birlikte; yalnız simge, yalnız renk yok.
 
+## Menüler ve hikâye
+
+- **Giriş:** dükkân sahnesi arkada yaşamaya devam eder, üstünde kararmış perde; logo,
+  tek cümlelik özet ("Öldün, cehenneme düştün. Cezan: ..."), "Bir tuşa bas". Yanıp
+  sönme yok (MOTION 1).
+- **Ana menü:** solda logo ve parşömen fiş; seçenek odaktayken kömür levhaya geçer ve
+  kemik renge döner (aynı malzemeler, yeni renk yok). Klavye (W/S, oklar, Enter, Esc)
+  ve fare eşit; "Devam" yalnız başlamış oyunda görünür, ölü seçenek yok (R-26).
+- **Önsöz:** siyah sayfa, tek cümle, oyma serif; son kart damga gibi kan renginde.
+  Boşluk ilerletir, Esc geçer.
+- **Gün başı konuşması:** müşteri konuşma fişinin aynısı; Mammon, yabancı ve iç ses
+  yüzsüzdür, portre gizlenir. Saat ve kapı durur; ipucu yalnız "[Boşluk] Devam".
+- Esc oyunu menüyle durdurur; oyun sistemleri yalnız dükkân ekranında çalışır.
+
 ## Erişilebilirlik ve oyun kalıpları
 
 - Kritik durum tek kanalda değil: azalan sabır = renk + kum saati simgesi + müşteri
