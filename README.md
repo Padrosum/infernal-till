@@ -1,54 +1,95 @@
 <p align="center"><img src="brand/banner.png" alt="Infernal Till"></p>
 
-# Infernal Till
+<h3 align="center">Öldün, cehenneme düştün. Cezan: tezgâhın arkasında satış yapmak.</h3>
 
-**İndir:** [son sürüm](https://github.com/Padrosum/infernal-till/releases/latest): Linux için AppImage, Windows için kurulum exe'si.
+<p align="center">
+<a href="https://github.com/Padrosum/infernal-till/releases/latest"><b>İndir</b></a> ·
+Linux (AppImage) · Windows (kurulum exe'si) · Türkçe / English · GPL-3.0
+</p>
 
-Cehennemde tezgâh arkasında dükkâncılık. PS2 görünümlü, birinci şahıs bir
-dükkân oyunu: iblisler gelir, istediklerini söyler; rafa uzanır, ürünü alır,
-uzatırsın. Gün sonunda yönetimin kotası bekler.
+![Kızıl İblis tezgâhta Ruh Kavanozu istiyor](docs/ekran/main.jpg)
 
-Rust + Bevy 0.20. Linux ve Windows.
+**Infernal Till**, PS2 görünümlü, birinci şahıs bir cehennem dükkânı oyunu.
+Kızıl iblisler, çok gözlü yaratıklar, form dolduran muhasebeci iblisler ve
+vakti bol iskeletler sırayla tezgâhına gelir; ne istediklerini söylerler. Rafa
+uzanır, ürünü alır, uzatırsın. Fiyatı artırıp şansını deneyebilir, sahte ruh
+küresini avucunda çevirip kusurunu arayabilir, tezgâhı yağmalayan hırsız impi
+kovalayabilirsin. Gün sonunda yönetimin kotası, haraç defteri ve Mammon'un
+gece toptancısı bekler. Üç kez kotayı kaçırırsan kovulursun; cehennemde
+kovulmanın ne demek olduğunu öğrenmek istemezsin.
 
-![Oyun içi](docs/ekran.png)
+## Ekran görüntüleri
+
+| | |
+|---|---|
+| ![Ruh küresi muayenesi: LİMBO damgalı sahte küre](docs/ekran/muayene.jpg) | ![Hırsız imp tezgâha dadanıyor](docs/ekran/hirsiz.jpg) |
+| Ruh küresini yakından incele: damga, çatlak, yeşil ışık sahteyi ele verir | 2. günden itibaren hırsız imp tezgâhı yağmalar |
+| ![İskelet müşteri](docs/ekran/iskelet.jpg) | ![Obur müşteri](docs/ekran/obur.jpg) |
+| İskeletin sonsuz vakti var, parası yok | Obur her şeyi ister, hepsini yer |
+| ![Mammon Toptan gece stoku](docs/ekran/toptanci.jpg) | ![Arka raf](docs/ekran/raf.jpg) |
+| Gece Mammon Toptan'dan stok al | Arkanı dön: kibrit, parşömen, biber |
 
 ![Müşteriler](docs/musteriler.png)
 
-## Oynanış (Faz 0)
+## Neler var
 
-- **Fare**: bak (tıklayınca fare kilitlenir, `Esc` bırakır)
-- **WASD**: kulübe içinde yürü (tezgâhı geçemezsin)
-- **Sol tık**: nişangâhtaki ürünü al / elindekini müşteriye ver
-- **R**: nişangâhtaki müşteriden zam iste (+%25 / +%50 / +%100); kabul ederse
-  fazlasını öder, etmezse sabrı yanar, %100'de çekip gidebilir
-- **F / E / Q**: müşteri ruh küresiyle öderse küreyi incele / kabul et / sahte diye reddet
-- **Sol tık hırsız impe**: kovala
-- **1–6, Shift+1–6**: gece toptancısında bir / beş tane stok al
-- **Sağ tık**: elindekini rafa geri koy
-- **Enter**: gün sonu raporundan sonraki güne geç
+- **Yedi müşteri, her birinin huyu ayrı.** Kızıl İblis aceleci, İmp en
+  sabırsızı, Muhasebeci İblis fatura üç nüsha ister, İskelet acele etmez, Obur
+  doymaz, Çok Gözlü konuşamaz ama işaret eder, Kukuletalı az konuşur ve sık
+  sahte ruh çıkarır. Her birinin kendi sesi ve rastgele mizahi replikleri var.
+- **Altı ürün, sınırlı stok.** Tezgâhta Ruh Kavanozu, Lav İksiri, Lanetli
+  Kafatası; arka rafta Kükürt Kibriti, Lanet Parşömeni, Şeytan Biberi. Biten
+  ürün satılmaz, gece toptancıdan alınır.
+- **Pazarlık.** R ile %25, %50, %100 zam iste. Sabırlı müşteri öder, sabırsızı
+  çekip gider.
+- **Sahte ruhlar.** Ödemelerin bir kısmı ruh küresiyle gelir. Yakından bak:
+  sahtesinde kusur vardır. Yakalarsan ödül, gerçeğini reddedersen müşteri
+  kırılır, sahteyi kabul edersen gün sonunda kasadan düşer.
+- **Hırsız imp.** Tezgâhtaki yığınlara uçar; dört saniye içinde tıklamazsan iki
+  ürün kapar.
+- **Kota, haraç, ihtar.** Her gün kota büyür. Gün sonunda haraç kesilir; üç
+  ihtarda kovulursun.
+- **PS2 görünümü.** Düşük çözünürlüklü tuval, 15 bit renk, Bayer dither; bütün
+  modeller ve arayüz simgeleri oyuna özel üretildi, sesler prosedürel.
 
-Ürünler: tezgâhta Ruh Kavanozu (50), Lav İksiri (20), Lanetli Kafatası (100);
-arkadaki duvar rafında (arkanı dön) Kükürt Kibriti (15), Lanet Parşömeni (70),
-Şeytan Biberi (35).
+## Kontroller
 
-Müşteriler: Kızıl İblis (acelesi var), Çok Gözlü (konuşamaz, işaret eder),
-Kukuletalı (az konuşur), İmp (en sabırsızı, havada kanat çırpar), Muhasebeci
-İblis (form, damga, prosedür), İskelet (sonsuz vakti var), Obur (her şeyi yer).
-Her müşteri her ürünü isteyebilir; arka arkaya aynı tip ya da aynı ürün gelmez.
-Her tipin istek, teşekkür, yanlış ürün ve kaçış için birkaç rastgele repliği
-var. Hızlı servis %20 bahşiş getirir; yanlış ürün sabrı keser.
+| Tuş | Ne yapar |
+|---|---|
+| Fare | Bak (tıklayınca imleç kilitlenir) |
+| WASD | Kulübe içinde yürü |
+| Sol tık | Ürünü al, elindekini müşteriye ver, hırsız impi kovala |
+| Sağ tık | Elindekini rafa geri koy |
+| R | Nişandaki müşteriden zam iste |
+| F / E / Q | Ruh küresini incele / kabul et / sahte diye reddet |
+| 1–6, Shift | Gece toptancısında bir / beş tane al |
+| Enter | Gün sonundan sonra devam |
+| Esc | İmleci bırak |
 
-### Stok, haraç ve sahte ruhlar
+## İndirme ve kurulum
 
-Raflar sınırlı: her üründen 5 taneyle açarsın, biten ürün satılamaz. Gün
-bitince kasadan kota kadar haraç alınır; kalan ruhla gece Mammon Toptan'dan
-etiket fiyatının %40'ına stok alırsın. Ödemelerin bir kısmı ruh küresiyle
-gelir: **F** ile yakından bak, **E** kabul, **Q** red. Sahteyi yakalarsan 10 ruh
-ödül; gerçeği reddedersen müşteri kırılıp gider; sahteyi kabul edersen gün sonu
-sayımında kazançtan düşer. 2. günden itibaren hırsız imp tezgâhtaki yığınlara
-dadanır; tıklamazsan iki ürün kapar.
+[Son sürüm sayfası](https://github.com/Padrosum/infernal-till/releases/latest):
 
-## Çalıştırma
+- **Linux:** `InfernalTill-<sürüm>-x86_64.AppImage`. İndir, `chmod +x` ver,
+  çalıştır. Vulkan destekli bir ekran kartı sürücüsü gerekir.
+- **Windows 10/11:** `InfernalTill-<sürüm>-windows-x64-setup.exe`. Kurulum
+  imzasız olduğu için SmartScreen'de "Ek bilgi, Yine de çalıştır" gerekir.
+
+Dil: varsayılan Türkçe; İngilizce için `INFERNAL_LANG=en`.
+
+## In English
+
+**Infernal Till** is a PS2-style first-person shop game set in hell. You died;
+your sentence is to work the till. Demons line up at your counter and ask for
+soul jars, lava potions and cursed skulls. Grab the right item, hand it over,
+mark the price up if you dare, inspect suspicious soul orbs for counterfeits
+and shoo away the thieving imp. At night, pay your tribute and restock from
+Mammon's wholesale. Miss the quota three times and you are fired. Linux
+(AppImage) and Windows (installer). Set `INFERNAL_LANG=en` for English.
+
+## Geliştirme
+
+### Çalıştırma
 
 ```bash
 cargo run
@@ -70,7 +111,7 @@ Ortam değişkenleri:
 | `INFERNAL_NOVSYNC=1` | Dikey eşitlemeyi kapatır |
 | `INFERNAL_MUTE=1` | Sesi kapatır |
 
-## Varlıklar
+### Varlıklar
 
 Modeller elle tutulan `.blend` dosyası olmadan, Blender 5 başsız çalışarak
 üretilir; çıktı `assets/models/` altındadır:
@@ -92,7 +133,7 @@ PS2 görüntü hattı (`src/ps2.rs`, `assets/shaders/ps2.wesl`) Necrom'dan
 alındı: sahne ≈400 satırlık tuvale çizilir, 15 bit renk, Bayer dither, tane ve
 vinyetle pencereye keskin büyütülür.
 
-### Arayüz
+#### Arayüz
 
 Arayüzün tasarım dili [`DESIGN.md`](DESIGN.md): "Kömür defteri". Sayaçlar kömür
 tahta levhalarda, konuşma portreli parşömen fişte, sabır yanan fitilde, gün
@@ -109,7 +150,7 @@ python3 tools/ui.py           # PS2 dither, levha/parşömen dokuları → asset
 python3 tools/ui_lint.py      # uzun tire, palet ve WCAG kontrast denetimi
 ```
 
-## Yol haritası
+### Yol haritası
 
 - **Faz 0 · İskelet** ✅ tezgâh, FPS bakış, PS2 hattı, al-ver, 3 müşteri, gün/kota
 - **Faz 0.5 · Çeşitlilik** ✅ 6 ürün, 7 müşteri tipi, rastgele replikler, arka raf
@@ -124,7 +165,7 @@ python3 tools/ui_lint.py      # uzun tire, palet ve WCAG kontrast denetimi
 
 Fontlar: Noto (SIL OFL, `assets/fonts/OFL.txt`).
 
-## Paketleme
+### Paketleme
 
 - `./packaging/appimage.sh`: `dist/InfernalTill-<sürüm>-x86_64.AppImage`
 - Windows: `cargo build --profile dist`, sonra `iscc /DAppVersion=<sürüm> packaging\installer.iss`
