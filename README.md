@@ -11,6 +11,7 @@ Rust + Bevy 0.20. Linux ve Windows.
 ## Oynanış (Faz 0)
 
 - **Fare**: bak (tıklayınca fare kilitlenir, `Esc` bırakır)
+- **WASD**: kulübe içinde yürü (tezgâhı geçemezsin)
 - **Sol tık**: nişangâhtaki ürünü al / elindekini müşteriye ver
 - **Sağ tık**: elindekini rafa geri koy
 - **Enter**: gün sonu raporundan sonraki güne geç
@@ -36,6 +37,7 @@ Ortam değişkenleri:
 | `INFERNAL_FPS=1` | Beş saniyede bir kare hızı |
 | `INFERNAL_NOFX=1` | PS2 son işlemini kapatır |
 | `INFERNAL_NOVSYNC=1` | Dikey eşitlemeyi kapatır |
+| `INFERNAL_MUTE=1` | Sesi kapatır |
 
 ## Varlıklar
 
@@ -50,6 +52,10 @@ Modeller elle tutulan `.blend` dosyası olmadan, Blender 5 başsız çalışarak
 - `blender/customers.py`: kızıl iblis, çok gözlü, kukuletalı
 - `blender/ps2.py`, `blender/lib.py`, `blender/rigkit.py`: Necrom'dan gelen
   PS2 doku ve az poligon yardımcıları
+
+Sesler de üretilir, örnek dosya yoktur: `python3 tools/sfx.py` →
+`assets/sfx/` (lav ambiyansı, tahta adım, cam, kasa zili, müşteri sesleri,
+gong, saat tıkırtısı).
 
 PS2 görüntü hattı (`src/ps2.rs`, `assets/shaders/ps2.wesl`) Necrom'dan
 alındı: sahne ≈400 satırlık tuvale çizilir, 15 bit renk, Bayer dither, tane ve

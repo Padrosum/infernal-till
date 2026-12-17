@@ -1,5 +1,5 @@
-//! Tezgâh arkasındaki dükkâncı: fareyle bakar, nişangâhla ürünü alır,
-//! müşteriye uzatır. Yürümek yok; dükkânın sınırı tezgâh.
+//! Tezgâh arkasındaki dükkâncı: fareyle bakar, WASD ile kulübe içinde
+//! yürür, nişangâhla ürünü alır, müşteriye uzatır. Kulübenin sınırı tezgâh.
 
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
@@ -8,23 +8,80 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use crate::customer::{Customer, Step};
 use crate::lang::Lang;
 use crate::rules::Product;
+use crate::sound::{Cue, Sfx};
 use crate::world::{Bin, Hands, Kit, MainCamera, EYE, HOLD};
 use crate::{Popup, ShopRes, Speech};
 
 const SENSITIVITY: f32 = 0.0022;
-const YAW_LIMIT: f32 = 1.75;
 const PITCH_MIN: f32 = -1.15;
 const PITCH_MAX: f32 = 0.7;
+const WALK_SPEED: f32 = 2.0;
+/// Kulübenin içi (göz noktası için): tezgâha 0.25 m'den fazla yaklaşılmaz.
+const ROOM_MIN: Vec2 = Vec2::new(-1.42, -0.08);
+const ROOM_MAX: Vec2 = Vec2::new(1.42, 1.05);
+/// Nişan menzilleri: raf elle, müşteri uzatarak.
+const REACH_BIN: f32 = 2.0;
+const REACH_CUSTOMER: f32 = 3.8;
+/// İki adım arası yürünen yol (m).
+const STRIDE: f32 = 0.62;
 
 #[derive(Resource)]
 pub struct Look {
     pub yaw: f32,
     pub pitch: f32,
+    /// Göz noktası (yükseklik sabit).
+    pub pos: Vec3,
+    /// Son adımdan beri yürünen yol; baş sallanması ve ayak sesi için.
+    stride: f32,
+    /// Yürürken artan, durunca sönen sallanma gücü.
+    sway: f32,
+    walked: f32,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { yaw: 0.0, pitch: -0.18 }
+        Self { yaw: 0.0, pitch: -0.18, pos: EYE, stride: 0.0, sway: 0.0, walked: 0.0 }
+    }
+}
+
+/// WASD: bakılan yöne göre yürüyüş, kulübe duvarlarına ve tezgâha çarpar.
+pub fn walk(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut look: ResMut<Look>, mut sfx: ResMut<Sfx>, shot: Res<crate::Shot>) {
+    if shot.active() {
+        return;
+    }
+    let mut input = Vec2::ZERO;
+    if keys.pressed(KeyCode::KeyW) {
+        input.y += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyS) {
+        input.y -= 1.0;
+    }
+    if keys.pressed(KeyCode::KeyD) {
+        input.x += 1.0;
+    }
+    if keys.pressed(KeyCode::KeyA) {
+        input.x -= 1.0;
+    }
+    let dt = time.delta_secs();
+    let moving = input != Vec2::ZERO;
+    look.sway = (look.sway + if moving { dt * 4.0 } else { -dt * 5.0 }).clamp(0.0, 1.0);
+    if !moving {
+        return;
+    }
+    let (sin, cos) = look.yaw.sin_cos();
+    let forward = Vec2::new(-sin, -cos);
+    let right = Vec2::new(cos, -sin);
+    let dir = (forward * input.y + right * input.x).normalize_or_zero();
+    let before = look.pos;
+    let next = (Vec2::new(before.x, before.z) + dir * WALK_SPEED * dt).clamp(ROOM_MIN, ROOM_MAX);
+    look.pos = Vec3::new(next.x, EYE.y, next.y);
+    let moved = (look.pos - before).length();
+    look.walked += moved;
+    look.stride += moved;
+    if look.stride >= STRIDE {
+        look.stride -= STRIDE;
+        let pitch = 0.92 + (look.walked * 13.7).sin().abs() * 0.16;
+        sfx.play(Cue::Step, 0.5, pitch);
     }
 }
 
@@ -77,12 +134,15 @@ pub fn look(
 ) {
     let grabbed = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     if grabbed {
-        look.yaw = (look.yaw - motion.delta.x * SENSITIVITY).clamp(-YAW_LIMIT, YAW_LIMIT);
+        look.yaw = (look.yaw - motion.delta.x * SENSITIVITY).rem_euclid(std::f32::consts::TAU);
         look.pitch = (look.pitch - motion.delta.y * SENSITIVITY).clamp(PITCH_MIN, PITCH_MAX);
     }
     if let Ok(mut t) = camera.single_mut() {
-        t.translation = EYE;
-        t.rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, 0.0);
+        // yürürken baş hafifçe iner kalkar ve yana yatar
+        let phase = look.walked / STRIDE * std::f32::consts::PI;
+        let bob = Vec3::Y * (phase.sin().abs() * 0.035 - 0.0175) * look.sway;
+        t.translation = look.pos + bob;
+        t.rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, phase.cos() * 0.006 * look.sway);
     }
 }
 
@@ -110,6 +170,7 @@ pub fn aim(
     for (bin, t) in &bins {
         if let Some(d) = ray_hits(origin, dir, t.translation() + Vec3::Y * 0.08, 0.16)
             && d < best.0
+            && d < REACH_BIN
         {
             best = (d, Aim::Bin(bin.0));
         }
@@ -121,6 +182,7 @@ pub fn aim(
         let (center, r) = c.hitbox();
         if let Some(d) = ray_hits(origin, dir, t.translation() + center, r)
             && d < best.0
+            && d < REACH_CUSTOMER
         {
             best = (d, Aim::Customer(e));
         }
@@ -144,12 +206,16 @@ pub fn interact(
     mut speech: ResMut<Speech>,
     mut popup: ResMut<Popup>,
     shot: Res<crate::Shot>,
+    mut sfx: ResMut<Sfx>,
 ) {
     let grabbed = cursor.single().is_ok_and(|c| c.grab_mode != CursorGrabMode::None);
     if !grabbed || shot.active() {
         return;
     }
     if mouse.just_pressed(MouseButton::Right) {
+        if holding.product.is_some() {
+            sfx.play(Cue::PutBack, 0.6, 1.0);
+        }
         drop_held(&mut commands, &mut holding);
         return;
     }
@@ -162,6 +228,12 @@ pub fn interact(
                 drop_held(&mut commands, &mut holding);
                 if let Ok(cam) = camera.single() {
                     take(&mut commands, &kit, &mut holding, p, cam);
+                    let pitch = match p {
+                        Product::SoulJar => 1.0,
+                        Product::LavaPotion => 1.25,
+                        Product::CursedSkull => 0.7,
+                    };
+                    sfx.play(Cue::Pickup, 0.7, pitch);
                 }
             }
         }
@@ -176,9 +248,13 @@ pub fn interact(
                 speech.say(lang.customer(order.kind), lang.thanks(order.kind).to_string(), 3.0);
                 popup.show(lang.sold(sale.price, sale.tip));
                 drop_held(&mut commands, &mut holding);
+                sfx.play(Cue::Sale, 0.8, 1.0);
+                sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
             } else {
                 c.left = (c.left - 4.0).max(0.5);
                 speech.say(lang.customer(c.order.kind), lang.wrong(c.order.kind).to_string(), 2.5);
+                sfx.play(Cue::Wrong, 0.6, 1.0);
+                sfx.play(Cue::Angry(c.order.kind), 0.8, 1.0);
             }
         }
         _ => {}

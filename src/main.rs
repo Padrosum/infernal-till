@@ -12,6 +12,7 @@ mod lang;
 mod player;
 mod ps2;
 mod rules;
+mod sound;
 mod world;
 
 use std::path::Path;
@@ -116,11 +117,12 @@ fn main() {
         .init_resource::<player::Look>()
         .init_resource::<player::Aim>()
         .init_resource::<player::Holding>()
-        .add_systems(Startup, (world::spawn_world, customer::setup, hud::setup).chain())
+        .add_systems(Startup, (world::spawn_world, customer::setup, hud::setup, sound::setup).chain())
         .add_systems(
             Update,
             (
                 player::grab_cursor,
+                player::walk,
                 player::look,
                 player::aim,
                 autopilot,
@@ -129,6 +131,7 @@ fn main() {
                 clock,
                 fade_texts,
                 hud::update,
+                sound::play,
             )
                 .chain(),
         )
@@ -137,7 +140,7 @@ fn main() {
 }
 
 /// Dükkân saati; gün bitince rapor açılır, Enter yeni günü başlatır.
-fn clock(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut shop: ResMut<ShopRes>, mut over: ResMut<DayOver>) {
+fn clock(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut shop: ResMut<ShopRes>, mut over: ResMut<DayOver>, mut sfx: ResMut<sound::Sfx>) {
     if over.0.is_some() {
         if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
             shop.0.start_next_day();
@@ -145,8 +148,13 @@ fn clock(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut shop: ResMut<Shop
         }
         return;
     }
+    let before = shop.0.time_left.ceil();
     if let Some(report) = shop.0.tick(time.delta_secs()) {
         over.0 = Some(report);
+        sfx.play(sound::Cue::DayEnd, 0.9, 1.0);
+    } else if shop.0.time_left.ceil() < before && before <= 10.0 {
+        // son on saniye tıkırdar
+        sfx.play(sound::Cue::Tick, 0.5, 1.0);
     }
 }
 

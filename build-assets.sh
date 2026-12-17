@@ -8,4 +8,5 @@ blender -b --python-exit-code 1 -P blender/customers.py
 if [ "${INFERNAL_PREVIEW:-0}" = 1 ]; then
   blender -b --python-exit-code 1 -P blender/preview_hands.py
 fi
+python3 tools/sfx.py
 echo "assets ready"

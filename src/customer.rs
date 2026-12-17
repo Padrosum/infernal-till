@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::lang::Lang;
 use crate::rules::{CustomerKind, Order};
 use crate::world::{Kit, SERVE_SPOT};
+use crate::sound::{Cue, Sfx};
 use crate::{DayOver, ShopRes, Speech};
 
 const ENTRY: Vec3 = Vec3::new(0.6, 0.0, -10.0);
@@ -25,6 +26,8 @@ pub struct Customer {
     pub left: f32,
     pub step: Step,
     phase: f32,
+    /// Son ayak sesinden beri yürünen yol.
+    stride: f32,
 }
 
 impl Customer {
@@ -61,7 +64,7 @@ fn facing(dir: Vec3) -> Quat {
 
 fn spawn_customer(commands: &mut Commands, kit: &Kit, order: Order, phase: f32) {
     commands.spawn((
-        Customer { order, left: order.patience, step: Step::Arriving, phase },
+        Customer { order, left: order.patience, step: Step::Arriving, phase, stride: 0.0 },
         WorldAssetRoot(kit.customer(order.kind)),
         Transform::from_translation(ENTRY).with_rotation(facing(SERVE_SPOT - ENTRY)),
     ));
@@ -101,7 +104,10 @@ pub fn flow(
     mut speech: ResMut<Speech>,
     mut customers: Query<(Entity, &mut Customer, &mut Transform)>,
     shot: Res<crate::Shot>,
+    mut sfx: ResMut<Sfx>,
+    listener: Query<&GlobalTransform, With<crate::world::MainCamera>>,
 ) {
+    let ear = listener.single().map(|t| t.translation()).unwrap_or(crate::world::EYE);
     let dt = time.delta_secs();
     let open = shop.0.open() && day_over.0.is_none();
     if open && customers.is_empty() {
@@ -118,12 +124,27 @@ pub fn flow(
     }
 
     for (entity, mut c, mut t) in &mut customers {
+        // yürüyen müşterinin ağır adımları; uzaktan kısık
+        if c.step != Step::Waiting {
+            c.stride += WALK_SPEED * dt;
+            if c.stride >= 0.8 {
+                c.stride -= 0.8;
+                let near = 1.0 / (1.0 + (t.translation - ear).length() * 0.35);
+                let weight = match c.order.kind {
+                    CustomerKind::RedDemon => 1.0,
+                    CustomerKind::EyeBeast => 1.25,
+                    CustomerKind::Hooded => 0.0,
+                };
+                sfx.play(Cue::CustomerStep, 0.9 * near * weight, 1.0 / weight.max(0.8));
+            }
+        }
         match c.step {
             Step::Arriving => {
                 if walk(&mut t, SERVE_SPOT, dt) {
                     c.step = Step::Waiting;
                     t.rotation = Quat::IDENTITY;
                     speech.say(lang.customer(c.order.kind), lang.ask(c.order.kind, c.order.wants), 99.0);
+                    sfx.play(Cue::Ask(c.order.kind), 0.8, 1.0);
                 }
             }
             Step::Waiting => {
@@ -133,6 +154,7 @@ pub fn flow(
                     if open {
                         shop.0.lose_customer();
                         speech.say(lang.customer(c.order.kind), lang.walked_out(c.order.kind).to_string(), 3.5);
+                        sfx.play(Cue::Angry(c.order.kind), 0.8, 0.9);
                     }
                 }
             }
