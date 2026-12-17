@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Infernal Till
+GenericName=Cehennem dükkânı
+Comment=PS2 görünümlü, tezgâh arkasından FPS dükkân oyunu
+Exec=infernal-till
+Icon=infernal-till
+Categories=Game;Simulation;
+Terminal=false

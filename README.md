@@ -1,4 +1,8 @@
+<p align="center"><img src="brand/banner.png" alt="Infernal Till"></p>
+
 # Infernal Till
+
+**İndir:** [son sürüm](https://github.com/Padrosum/infernal-till/releases/latest): Linux için AppImage, Windows için kurulum exe'si.
 
 Cehennemde tezgâh arkasında dükkâncılık. PS2 görünümlü, birinci şahıs bir
 dükkân oyunu: iblisler gelir, istediklerini söyler; rafa uzanır, ürünü alır,
@@ -7,6 +11,8 @@ uzatırsın. Gün sonunda yönetimin kotası bekler.
 Rust + Bevy 0.20. Linux ve Windows.
 
 ![Oyun içi](docs/ekran.png)
+
+![Müşteriler](docs/musteriler.png)
 
 ## Oynanış (Faz 0)
 
@@ -80,3 +86,16 @@ vinyetle pencereye keskin büyütülür.
 - **Faz 5 · Yayın**: ayarlar, kayıt, gamepad, itch.io demosu
 
 Fontlar: Noto (SIL OFL, `assets/fonts/OFL.txt`).
+
+## Paketleme
+
+- `./packaging/appimage.sh`: `dist/InfernalTill-<sürüm>-x86_64.AppImage`
+- Windows: `cargo build --profile dist`, sonra `iscc /DAppVersion=<sürüm> packaging\installer.iss`
+  (Inno Setup 6): `dist/InfernalTill-<sürüm>-windows-x64-setup.exe`
+- `v*` etiketi itilince `.github/workflows/release.yml` ikisini de üretir ve GitHub Release'e ekler.
+- Logo, banner ve simgeler: `blender -b -P blender/brand.py && python3 tools/brand.py`
+  (`brand/`, `packaging/*.ico`, `packaging/wizard*.bmp`).
+
+## Lisans
+
+GPL-3.0-or-later (PS2 hattı ve Blender yardımcıları Necrom'dan). Bkz. `LICENSE`.

@@ -1,3 +1,6 @@
+// Sürüm derlemesinde Windows konsol penceresi açılmasın.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! Infernal Till: cehennemde tezgâh arkasında dükkâncılık.
 //! Görüntü PS2 dönemi gibi: düşük çözünürlüklü tuval, 15 bit renk, dither.
 //!

@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -19,17 +20,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Linux bağımlılıkları
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - run: cargo test --locked
       - run: cargo clippy --locked -- -D warnings
-      - run: cargo build --locked --profile dist
-      - name: Paket
-        shell: bash
-        run: |
-          mkdir -p pkg
-          cp -r assets pkg/
-          if [ "$RUNNER_OS" = "Windows" ]; then cp target/dist/infernal-till.exe pkg/; else cp target/dist/infernal-till pkg/; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: infernal-till-${{ runner.os }}
-          path: pkg
