@@ -15,6 +15,9 @@ struct Voice {
     /// Zamlı teklifi kabul / ret.
     haggle_yes: &'static [&'static str],
     haggle_no: &'static [&'static str],
+    /// Sahte küresi yakalandı / gerçek küresi reddedildi.
+    caught: &'static [&'static str],
+    offended: &'static [&'static str],
 }
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,6 +87,111 @@ impl Lang {
     pub fn haggle(self, k: CustomerKind, accepted: bool, roll: usize) -> String {
         let v = self.voice(k);
         self.line(if accepted { v.haggle_yes } else { v.haggle_no }, roll, Product::SoulJar)
+    }
+
+    /// Küre muayenesinin sonucu: sahte yakalandı (`fake`) ya da gerçek reddedildi.
+    pub fn rejected(self, k: CustomerKind, fake: bool, roll: usize) -> String {
+        let v = self.voice(k);
+        self.line(if fake { v.caught } else { v.offended }, roll, Product::SoulJar)
+    }
+
+    /// Müşteri tezgâha ruh küresi bırakır.
+    pub fn pays_with_orb(self, roll: usize) -> &'static str {
+        const TR: [&str; 3] = [
+            "*tezgâha parlayan bir ruh küresi bırakıyor*",
+            "\"Küreyle ödüyorum. Bozuk ruhum yok.\"",
+            "*küreyi tezgâha koyup bekliyor; gözü kürede*",
+        ];
+        const EN: [&str; 3] = [
+            "*sets a glowing soul orb on the counter*",
+            "\"Paying with an orb. I've got no small souls.\"",
+            "*puts the orb down and waits, eyeing it*",
+        ];
+        match self {
+            Lang::Tr => TR[roll % 3],
+            Lang::En => EN[roll % 3],
+        }
+    }
+
+    pub fn pay_hint(self, inspecting: bool) -> &'static str {
+        match (self, inspecting) {
+            (Lang::Tr, false) => "[F] Küreyi incele    [E] Kabul et    [Q] Sahte! Reddet",
+            (Lang::Tr, true) => "[F] Tezgâha bırak    [E] Kabul et    [Q] Sahte! Reddet",
+            (Lang::En, false) => "[F] Inspect orb    [E] Accept    [Q] Fake! Refuse",
+            (Lang::En, true) => "[F] Put down    [E] Accept    [Q] Fake! Refuse",
+        }
+    }
+
+    pub fn bounty(self, n: u32) -> String {
+        match self {
+            Lang::Tr => format!("Sahte yakalandı! +{n} ruh ödül"),
+            Lang::En => format!("Counterfeit caught! +{n} souls bounty"),
+        }
+    }
+
+    pub fn sold_out(self, p: Product) -> String {
+        match self {
+            Lang::Tr => format!("{} tükendi! Gece toptancıdan al.", self.product(p)),
+            Lang::En => format!("Out of {}! Restock at night.", self.product(p)),
+        }
+    }
+
+    /// Raf etiketi: fiyat ve stok.
+    pub fn bin_label(self, p: Product, stock: u32) -> String {
+        match (self, stock) {
+            (Lang::Tr, 0) => format!("{} · TÜKENDİ", self.product(p)),
+            (Lang::En, 0) => format!("{} · SOLD OUT", self.product(p)),
+            (Lang::Tr, n) => format!("{} · {} ruh · stok {n}", self.product(p), p.price()),
+            (Lang::En, n) => format!("{} · {} souls · {n} left", self.product(p), p.price()),
+        }
+    }
+
+    pub fn thief_alert(self) -> &'static str {
+        match self {
+            Lang::Tr => "HIRSIZ İMP! Tıkla, kovala!",
+            Lang::En => "THIEF IMP! Click to shoo it!",
+        }
+    }
+
+    pub fn thief_label(self) -> &'static str {
+        match self {
+            Lang::Tr => "Hırsız İmp · [Sol tık] Kışt!",
+            Lang::En => "Thief Imp · [LMB] Shoo!",
+        }
+    }
+
+    pub fn shooed(self) -> &'static str {
+        match self {
+            Lang::Tr => "Kışt! Hırsız imp eli boş kaçtı.",
+            Lang::En => "Shoo! The thief imp fled empty-handed.",
+        }
+    }
+
+    pub fn stolen(self, n: u32, p: Product) -> String {
+        match self {
+            Lang::Tr => format!("Hırsız imp {n} {} kaptı!", self.product(p)),
+            Lang::En => format!("The thief imp grabbed {n} {}!", self.product(p)),
+        }
+    }
+
+    /// Gece toptancı ekranı.
+    pub fn wholesale(self, shop: &crate::rules::Shop) -> String {
+        let mut out = match self {
+            Lang::Tr => format!("MAMMON TOPTAN · GECE STOKU\n\nKasa: {} ruh\n\n", shop.wallet),
+            Lang::En => format!("MAMMON WHOLESALE · NIGHT STOCK\n\nTill: {} souls\n\n", shop.wallet),
+        };
+        for (i, p) in Product::ALL.into_iter().enumerate() {
+            let stock = shop.stock[i];
+            out += &match self {
+                Lang::Tr => format!("[{}] {}   stok {stock}   tanesi {} ruh\n", i + 1, self.product(p), p.wholesale()),
+                Lang::En => format!("[{}] {}   {stock} in stock   {} souls each\n", i + 1, self.product(p), p.wholesale()),
+            };
+        }
+        out += match self {
+            Lang::Tr => "\n[1-6] Bir tane al   [Shift] Beşli al   [Enter] Dükkânı aç",
+            Lang::En => "\n[1-6] Buy one   [Shift] Buy five   [Enter] Open shop",
+        };
+        out
     }
 
     /// Nişangâh müşterideyken: istenen ürünün teklif edilen fiyatı.
@@ -163,6 +271,23 @@ impl Lang {
         }
     }
 
+    /// Gün sonu hesabının ek satırları: sahte, ödül, çalınan, haraç.
+    fn ledger(self, r: &crate::rules::DayReport) -> String {
+        let mut out = String::new();
+        let tr = self == Lang::Tr;
+        if r.counterfeit > 0 {
+            out += &if tr { format!("Sayımda sahte ruh çıktı: −{}\n", r.counterfeit) } else { format!("Counterfeit souls found: −{}\n", r.counterfeit) };
+        }
+        if r.bounty > 0 {
+            out += &if tr { format!("Sahte yakalama ödülü: +{}\n", r.bounty) } else { format!("Counterfeit bounty: +{}\n", r.bounty) };
+        }
+        if r.stolen > 0 {
+            out += &if tr { format!("Hırsız impe giden ürün: {}\n", r.stolen) } else { format!("Items lost to the thief imp: {}\n", r.stolen) };
+        }
+        out += &if tr { format!("Yönetime haraç: −{} ruh", r.tribute) } else { format!("Tribute to management: −{} souls", r.tribute) };
+        out
+    }
+
     pub fn day_over(self, r: &crate::rules::DayReport) -> String {
         let (day, earned, quota, served, lost, strikes, max) = (r.day, r.earned, r.quota, r.served, r.lost, r.strikes, crate::rules::MAX_STRIKES);
         if r.fired() {
@@ -177,7 +302,8 @@ impl Lang {
         }
         match self {
             Lang::Tr => format!(
-                "GÜN {day:02} BİTTİ\n\nKazanç: {earned} / {quota} ruh\nHizmet: {served}   Kaçan: {lost}\n\n{}\n\n[Enter] Sonraki gün",
+                "GÜN {day:02} BİTTİ\n\nKazanç: {earned} / {quota} ruh\nHizmet: {served}   Kaçan: {lost}\n{}\n{}\n\n[Enter] Toptancıya geç",
+                self.ledger(r),
                 if r.met() {
                     "Yönetim memnun. Bu gece kimse kazana atılmıyor.".to_string()
                 } else {
@@ -185,7 +311,8 @@ impl Lang {
                 }
             ),
             Lang::En => format!(
-                "DAY {day:02} IS OVER\n\nEarned: {earned} / {quota} souls\nServed: {served}   Lost: {lost}\n\n{}\n\n[Enter] Next day",
+                "DAY {day:02} IS OVER\n\nEarned: {earned} / {quota} souls\nServed: {served}   Lost: {lost}\n{}\n{}\n\n[Enter] To the wholesaler",
+                self.ledger(r),
                 if r.met() {
                     "Management is pleased. Nobody gets the cauldron tonight.".to_string()
                 } else {
@@ -200,6 +327,16 @@ impl Lang {
 const TR: [Voice; 7] = [
     Voice {
         name: "KIZIL İBLİS",
+        caught: &[
+            "\"Sahte mi? ...Bunu bana patron verdi! Patronu ararım!\"",
+            "\"Tamam, tamam! Bir dahakine gerçeğini getiririm. Belki.\"",
+            "\"Gözün keskinmiş ölümlü. Kaçıyorum!\"",
+        ],
+        offended: &[
+            "\"Benim ruhuma sahte mi dedin?! Sekiz bin yıllık ruh bu!\"",
+            "\"Hakaret! Bu dükkâna bir daha adım atmam!\"",
+            "\"Gerçek bu! Al da kokla!\"",
+        ],
         haggle_yes: &[
             "\"Kazık bu! ...Al, al. Vaktim yok.\"",
             "\"Patrona masraf diye yazarım. Tamam.\"",
@@ -236,6 +373,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "ÇOK GÖZLÜ",
+        caught: &[
+            "*dokuz gözü birden kaçamak bakıyor, sürünerek kaçıyor*",
+            "*suçlu suçlu guruldayıp küreyi geri alıyor*",
+            "*gözlerinin hepsini aynı anda kapatıyor. Görmezse yakalanmaz sanıyor.*",
+        ],
+        offended: &[
+            "*bütün gözleri dolu dolu oluyor*",
+            "*küreyi geri alıp kırgın bir şapırtıyla gidiyor*",
+            "*sekiz gözüyle sana, biriyle küreye bakıyor. Hepsi kırgın.*",
+        ],
         haggle_yes: &[
             "*dokuz gözüyle de fiyata bakıp iç çekiyor, ödüyor*",
             "*isteksizce bir pençe dolusu ruh bırakıyor*",
@@ -270,6 +417,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "KUKULETALI",
+        caught: &[
+            "\"...Gözlerin keskin. Bunu da hatırlayacağım.\"",
+            "\"Kader bazen sahte basılır.\"",
+            "*kukuletası daha da karanlık oluyor; gidiyor*",
+        ],
+        offended: &[
+            "\"...Gerçek bir ruhu reddettin. Ruhun bunu duydu.\"",
+            "\"Yanlış karar. Tıpkı...\"",
+            "*bir şey demeden çıkıyor. Sessizlik daha kötü.*",
+        ],
         haggle_yes: &[
             "\"...Kabul. Bunu hatırlayacağım.\"",
             "\"Altın değil, zaman ödüyorum. Senin zamanını.\"",
@@ -304,6 +461,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "İMP",
+        caught: &[
+            "\"Hihihi! Kandıramadım! Neyse, deneyeyim dedim!\"",
+            "\"Annemin cüzdanından aldımdı! Sahte olduğunu bilmiyordum! Biliyordum.\"",
+            "\"Yakalandım! KAÇ!\"",
+        ],
+        offended: &[
+            "\"Ama o gerçekti! Doğum günü hediyemdi!\"",
+            "\"Sana bir daha hiçbir şey satmam! ...Sen bana satıyordun.\"",
+            "*ağlayarak kanat çırpıp gidiyor*",
+        ],
         haggle_yes: &[
             "\"Annemin kartından çekiyorum! Hihihi!\"",
             "\"Bütün harçlığım bu! Neyse, değer!\"",
@@ -338,6 +505,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "MUHASEBECİ İBLİS",
+        caught: &[
+            "\"Muhasebe hatası. Düzeltme kaydı açıyorum ve... uzaklaşıyorum.\"",
+            "\"Bu kürenin faturası başka birine ait olmalı.\"",
+            "\"Belge sahtekârlığı mı? Avukatımla konuşun.\"",
+        ],
+        offended: &[
+            "\"Bu kürenin üç nüsha sertifikası var! Şikâyet dilekçesi yazıyorum.\"",
+            "\"Muhasebe kayıtlarıma 'gerçek' yazıyor. Siz yanılıyorsunuz.\"",
+            "\"Tutanak: hakaret, saat şimdi.\"",
+        ],
         haggle_yes: &[
             "\"Bütçede kalem var. Onaylandı.\"",
             "\"Zam oranı makul. Gider olarak yazıyorum.\"",
@@ -372,6 +549,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "İSKELET",
+        caught: &[
+            "\"Sahte mi? Ben de sahte et taşıyorum, aramızda kalsın.\"",
+            "*suçlu suçlu takırdayıp çenesini tutarak kaçıyor*",
+            "\"Gözüm yok ki göreyim! Mazeretim bu.\"",
+        ],
+        offended: &[
+            "\"O gerçekti! Ömrümün son ruhuydu. Ömrüm yoktu ama olsun.\"",
+            "*kırgın bir takırtıyla kemiklerini toplayıp gidiyor*",
+            "\"Kalbimi kırdın. Kaburgamı da.\"",
+        ],
         haggle_yes: &[
             "\"Pahalı... Kaburgamdan bir tane veriyorum, idare eder.\"",
             "\"Peki. Zaten ölüyüm, param ne işime yarar.\"",
@@ -406,6 +593,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "OBUR",
+        caught: &[
+            "\"Sahte mi? Ama tadı gerçek gibiydi...\"",
+            "\"Peki, onu yerim o zaman.\" *küreyi yutup kaçıyor*",
+            "\"Açlıktan kafam karışmış! Kaçıyorum!\"",
+        ],
+        offended: &[
+            "\"Gerçekti! Kanıtlamak için yiyeyim mi?\"",
+            "*midesi kırgınlıkla gurulduyor*",
+            "\"Seni... ısırırdım ama tezgâhın tadı kötü.\"",
+        ],
         haggle_yes: &[
             "\"Açken fiyat sorulmaz. Ver şunu!\"",
             "\"Pahalı mı? Lezzetli olsun yeter.\"",
@@ -443,6 +640,16 @@ const TR: [Voice; 7] = [
 const EN: [Voice; 7] = [
     Voice {
         name: "RED DEMON",
+        caught: &[
+            "\"Fake? ...The boss gave me that! I'll call the boss!\"",
+            "\"Fine, fine! I'll bring a real one next time. Maybe.\"",
+            "\"Sharp eyes, mortal. I'm out!\"",
+        ],
+        offended: &[
+            "\"You called MY soul fake?! That soul is eight thousand years old!\"",
+            "\"An insult! I'll never set hoof in this shop again!\"",
+            "\"It's real! Here, smell it!\"",
+        ],
         haggle_yes: &[
             "\"Highway robbery! ...Fine. No time.\"",
             "\"I'll expense it to the boss. Deal.\"",
@@ -479,6 +686,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "MANY-EYES",
+        caught: &[
+            "*all nine eyes dart away, it slithers off*",
+            "*gurgles guiltily and takes the orb back*",
+            "*closes every eye at once. If it can't see you, you can't catch it.*",
+        ],
+        offended: &[
+            "*every eye wells up*",
+            "*takes the orb back with a hurt squelch*",
+            "*eight eyes on you, one on the orb. All of them hurt.*",
+        ],
         haggle_yes: &[
             "*stares at the price with all nine eyes, sighs, pays*",
             "*reluctantly drops a clawful of souls*",
@@ -513,6 +730,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "THE HOODED",
+        caught: &[
+            "\"...Sharp eyes. I will remember this too.\"",
+            "\"Fate is sometimes counterfeit.\"",
+            "*the hood grows darker; it leaves*",
+        ],
+        offended: &[
+            "\"...You refused a true soul. Your soul heard that.\"",
+            "\"A wrong choice. Just like...\"",
+            "*leaves without a word. The silence is worse.*",
+        ],
         haggle_yes: &[
             "\"...Agreed. I will remember this.\"",
             "\"I pay not in gold, but in time. Yours.\"",
@@ -547,6 +774,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "IMP",
+        caught: &[
+            "\"Hehehe! Couldn't fool you! Worth a try!\"",
+            "\"I took it from mom's purse! Didn't know it was fake! I knew.\"",
+            "\"Busted! RUN!\"",
+        ],
+        offended: &[
+            "\"But it was real! It was my birthday present!\"",
+            "\"I'll never sell you anything again! ...You were selling to me.\"",
+            "*flutters away crying*",
+        ],
         haggle_yes: &[
             "\"Charging it to mom's card! Hehehe!\"",
             "\"That's all my allowance! Worth it!\"",
@@ -581,6 +818,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "ACCOUNTANT DEMON",
+        caught: &[
+            "\"An accounting error. Opening a correction entry and... leaving.\"",
+            "\"This orb's invoice must belong to someone else.\"",
+            "\"Document fraud? Speak to my lawyer.\"",
+        ],
+        offended: &[
+            "\"This orb has a certificate in triplicate! Filing a complaint.\"",
+            "\"My ledger says 'genuine'. You are mistaken.\"",
+            "\"Report: insult, time: now.\"",
+        ],
         haggle_yes: &[
             "\"There's a budget line. Approved.\"",
             "\"Reasonable markup. Filing it as an expense.\"",
@@ -615,6 +862,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "SKELETON",
+        caught: &[
+            "\"Fake? I'm carrying fake flesh too, between us.\"",
+            "*rattles guiltily and flees holding its jaw*",
+            "\"I have no eyes to check it! That's my excuse.\"",
+        ],
+        offended: &[
+            "\"It was real! The last soul of my life. I had no life, but still.\"",
+            "*gathers its bones with a hurt rattle and leaves*",
+            "\"You broke my heart. And a rib.\"",
+        ],
         haggle_yes: &[
             "\"Pricey... I'll throw in a rib, call it even.\"",
             "\"Fine. I'm dead, what do I need money for.\"",
@@ -649,6 +906,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "GLUTTON",
+        caught: &[
+            "\"Fake? But it tasted real...\"",
+            "\"Fine, I'll eat it then.\" *swallows the orb and runs*",
+            "\"Hunger confused me! I'm off!\"",
+        ],
+        offended: &[
+            "\"It was real! Should I eat it to prove it?\"",
+            "*stomach growls, hurt*",
+            "\"I'd bite you... but your counter tastes bad.\"",
+        ],
         haggle_yes: &[
             "\"You don't ask the price when you're hungry. Gimme!\"",
             "\"Expensive? As long as it's tasty.\"",
@@ -693,7 +960,7 @@ mod tests {
             for k in CustomerKind::ALL {
                 for p in Product::ALL {
                     for roll in 0..6 {
-                        for line in [lang.ask(k, p, roll), lang.thanks(k, p, roll), lang.wrong(k, p, roll), lang.walked_out(k, p, roll), lang.haggle(k, true, roll), lang.haggle(k, false, roll)] {
+                        for line in [lang.ask(k, p, roll), lang.thanks(k, p, roll), lang.wrong(k, p, roll), lang.walked_out(k, p, roll), lang.haggle(k, true, roll), lang.haggle(k, false, roll), lang.rejected(k, true, roll), lang.rejected(k, false, roll)] {
                             assert!(!line.contains("{}"), "{line}");
                             assert!(!line.is_empty());
                         }

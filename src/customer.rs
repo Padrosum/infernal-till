@@ -17,7 +17,17 @@ const WALK_SPEED: f32 = 2.1;
 pub enum Step {
     Arriving,
     Waiting,
+    /// Ürünü aldı, tezgâhtaki ruh küresinin kabulünü bekliyor.
+    Paying,
     Leaving,
+}
+
+/// Küreyle ödemede bekleyen satış.
+#[derive(Clone, Copy, Debug)]
+pub struct Pending {
+    pub sale: crate::rules::Sale,
+    pub fake: Option<crate::rules::Flaw>,
+    pub orb: Entity,
 }
 
 #[derive(Component)]
@@ -27,6 +37,7 @@ pub struct Customer {
     pub step: Step,
     /// Sorulan zam: `rules::MARKUPS` içindeki sıra (0 = zamsız).
     pub markup: usize,
+    pub pending: Option<Pending>,
     phase: f32,
     /// Son ayak sesinden beri yürünen yol.
     stride: f32,
@@ -70,7 +81,7 @@ fn facing(dir: Vec3) -> Quat {
 
 fn spawn_customer(commands: &mut Commands, kit: &Kit, order: Order, phase: f32) {
     commands.spawn((
-        Customer { order, left: order.patience, step: Step::Arriving, markup: 0, phase, stride: 0.0 },
+        Customer { order, left: order.patience, step: Step::Arriving, markup: 0, pending: None, phase, stride: 0.0 },
         WorldAssetRoot(kit.customer(order.kind)),
         Transform::from_translation(ENTRY).with_rotation(facing(SERVE_SPOT - ENTRY)),
     ));
@@ -131,7 +142,7 @@ pub fn flow(
 
     for (entity, mut c, mut t) in &mut customers {
         // yürüyen müşterinin ağır adımları; uzaktan kısık
-        if c.step != Step::Waiting {
+        if !matches!(c.step, Step::Waiting | Step::Paying) {
             c.stride += WALK_SPEED * dt;
             if c.stride >= 0.8 {
                 c.stride -= 0.8;
@@ -165,6 +176,17 @@ pub fn flow(
                         speech.say(lang.customer(c.order.kind), line, 3.5);
                         sfx.play(Cue::Angry(c.order.kind), 0.8, 0.9);
                     }
+                }
+            }
+            Step::Paying => {
+                // karar uzarsa müşteri küreyi bırakıp gider: kabul sayılır
+                c.left -= dt;
+                if (c.left <= 0.0 || !open)
+                    && let Some(p) = c.pending.take()
+                {
+                    shop.0.credit(p.sale, p.fake.is_some());
+                    commands.entity(p.orb).despawn();
+                    c.step = Step::Leaving;
                 }
             }
             Step::Leaving => {

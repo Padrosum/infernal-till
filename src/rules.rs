@@ -27,6 +27,11 @@ impl Product {
     }
 
     /// Etiket fiyatı (ruh).
+    /// Toptancının gece fiyatı: etiketin %40'ı.
+    pub fn wholesale(self) -> u32 {
+        (self.price() * 2).div_ceil(5)
+    }
+
     pub fn price(self) -> u32 {
         match self {
             Product::SoulJar => 50,
@@ -99,6 +104,18 @@ impl CustomerKind {
         }
     }
 
+    /// Ruh küresiyle ödediğinde sahte çıkma olasılığı (1. gün).
+    fn shadiness(self) -> f32 {
+        match self {
+            CustomerKind::Hooded => 0.55,
+            CustomerKind::Imp => 0.5,
+            CustomerKind::RedDemon => 0.35,
+            CustomerKind::Glutton | CustomerKind::Skeleton => 0.3,
+            CustomerKind::EyeBeast => 0.25,
+            CustomerKind::Accountant => 0.1, // her şeyin makbuzu var
+        }
+    }
+
     /// Bu tipin sevdiği ürün: diğerlerinden biraz daha sık ister ama her şeyi
     /// isteyebilir.
     fn favorite(self) -> Product {
@@ -137,6 +154,14 @@ pub struct DayReport {
     pub lost: u32,
     /// Bu günle birlikte toplam ihtar.
     pub strikes: u32,
+    /// Gün sonu sayımında çıkan sahte ruhlar (kazançtan düşüldü).
+    pub counterfeit: u32,
+    /// Yönetime ödenen haraç (kota kadar, kasada ne varsa).
+    pub tribute: u32,
+    /// Hırsız impin kaptığı ürün sayısı.
+    pub stolen: u32,
+    /// Yakalanan sahteler için ödül.
+    pub bounty: u32,
 }
 
 impl DayReport {
@@ -171,6 +196,41 @@ pub enum Haggle {
     StormOff,
 }
 
+/// Sahte ruh küresinin ele veren kusuru; muayenede görülür.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flaw {
+    /// Yeşilimsi, bayat ışık.
+    Color,
+    /// Çatlak kabuk.
+    Crack,
+    /// "LİMBO" damgası.
+    Stamp,
+    /// Işığı titriyor.
+    Flicker,
+}
+
+impl Flaw {
+    pub const ALL: [Flaw; 4] = [Flaw::Color, Flaw::Crack, Flaw::Stamp, Flaw::Flicker];
+}
+
+/// Müşteri nasıl ödedi.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Payment {
+    /// Sayılı ruh: doğrudan kasaya.
+    Coins,
+    /// Tezgâha bir ruh küresi bırakır; muayene edilip kabul ya da red.
+    Orb { fake: Option<Flaw> },
+}
+
+/// Ödemelerin bu kadarı küreyle gelir.
+pub const ORB_CHANCE: f32 = 0.4;
+/// Sahte yakalayınca yönetimin ödülü.
+pub const BOUNTY: u32 = 10;
+/// İlk gün raftaki her üründen.
+pub const START_STOCK: u32 = 5;
+/// Hırsız imp bir seferde en çok bu kadar kapar.
+pub const THEFT: u32 = 2;
+
 /// Gün uzunluğu (sn).
 pub const DAY_LENGTH: f32 = 150.0;
 
@@ -188,6 +248,12 @@ pub struct Shop {
     pub time_left: f32,
     /// Kota tutmayan günler; `MAX_STRIKES`'ta kovulursun.
     pub strikes: u32,
+    /// Raftaki stok, `Product::ALL` sırasıyla.
+    pub stock: [u32; 6],
+    /// Bugün kabul edilen sahte ruhların değeri (gün sonu sayımında düşülür).
+    pub counterfeit: u32,
+    pub stolen: u32,
+    pub bounty: u32,
     rng: u64,
     last: Option<(CustomerKind, Product)>,
 }
@@ -202,6 +268,10 @@ impl Shop {
             lost: 0,
             time_left: DAY_LENGTH,
             strikes: 0,
+            stock: [START_STOCK; 6],
+            counterfeit: 0,
+            stolen: 0,
+            bounty: 0,
             rng: splitmix(seed) | 1,
             last: None,
         }
@@ -260,29 +330,99 @@ impl Shop {
 
     /// Doğru ürün verildi. Sabrın yarısı dolmadan teslimde %20 bahşiş.
     pub fn sell(&mut self, order: &Order, left: f32) -> Sale {
+        let sale = Self::list_sale(order, left);
+        self.credit(sale, false);
+        sale
+    }
+
+    fn list_sale(order: &Order, left: f32) -> Sale {
         let price = order.wants.price();
         let tip = if left > order.patience * 0.5 { price / 5 } else { 0 };
-        self.wallet += price + tip;
-        self.earned += price + tip;
-        self.served += 1;
         Sale { price, tip }
+    }
+
+    /// Satış kasaya girer. Sahteyse gün sonu sayımında geri düşülür.
+    pub fn credit(&mut self, sale: Sale, fake: bool) {
+        let total = sale.price + sale.tip;
+        self.wallet += total;
+        self.earned += total;
+        self.served += 1;
+        if fake {
+            self.counterfeit += total;
+        }
+    }
+
+    /// Ödeme şekli: çoğu sayılı ruh, bazıları küre; küre tipine ve güne göre
+    /// sahte olabilir (her gün +%3, en çok %80).
+    pub fn payment(&mut self, kind: CustomerKind) -> Payment {
+        if self.unit() >= ORB_CHANCE {
+            return Payment::Coins;
+        }
+        let chance = (kind.shadiness() + 0.03 * (self.day - 1) as f32).min(0.8);
+        let fake = (self.unit() < chance).then(|| Flaw::ALL[self.roll(Flaw::ALL.len())]);
+        Payment::Orb { fake }
+    }
+
+    /// Sahteyi yakaladın: ödül kasaya.
+    pub fn catch_fake(&mut self) {
+        self.wallet += BOUNTY;
+        self.earned += BOUNTY;
+        self.bounty += BOUNTY;
+    }
+
+    /// Raftan bir tane al; stok yoksa `false`.
+    pub fn take(&mut self, p: Product) -> bool {
+        let s = &mut self.stock[p.index()];
+        if *s == 0 {
+            return false;
+        }
+        *s -= 1;
+        true
+    }
+
+    pub fn put_back(&mut self, p: Product) {
+        self.stock[p.index()] += 1;
+    }
+
+    /// Toptancıdan `n` tane al; kasada yetmezse `false`.
+    pub fn buy(&mut self, p: Product, n: u32) -> bool {
+        let cost = p.wholesale() * n;
+        if self.wallet < cost {
+            return false;
+        }
+        self.wallet -= cost;
+        self.stock[p.index()] += n;
+        true
+    }
+
+    /// Hırsız imp raftan kapar; kapılan sayıyı döner.
+    pub fn steal(&mut self, p: Product) -> u32 {
+        let s = &mut self.stock[p.index()];
+        let n = (*s).min(THEFT);
+        *s -= n;
+        self.stolen += n;
+        n
+    }
+
+    /// Bugün hırsız gelir mi, gelirse kaçıncı saniyede (kalan süre). 2. günden itibaren.
+    pub fn thief_at(&mut self) -> Option<f32> {
+        let chance = (0.35 + 0.15 * self.day as f32).min(0.95);
+        (self.day >= 2 && self.unit() < chance).then(|| 30.0 + self.unit() * (DAY_LENGTH - 60.0))
     }
 
     /// Doğru ürün, `markup` yüzde zamla teklif edildi. Zamsız teklif hep kabul
     /// edilir; zamlı teklifi müşteri tipine göre kabul eder, reddeder ya da
     /// (%100 zamda) çekip gider.
+    ///
+    /// Kabulde para henüz kasaya girmez: ödeme şekline göre `credit` çağrılır.
     pub fn offer(&mut self, order: &Order, left: f32, markup: u32) -> Haggle {
         if markup == 0 {
-            return Haggle::Accept(self.sell(order, left));
+            return Haggle::Accept(Self::list_sale(order, left));
         }
         let steps = (markup / 25) as i32;
         let chance = order.kind.haggle_tolerance().powi(steps);
         if self.unit() < chance {
-            let price = marked_up(order.wants.price(), markup);
-            self.wallet += price;
-            self.earned += price;
-            self.served += 1;
-            return Haggle::Accept(Sale { price, tip: 0 });
+            return Haggle::Accept(Sale { price: marked_up(order.wants.price(), markup), tip: 0 });
         }
         if markup >= 100 && self.unit() < 0.5 {
             self.lose_customer();
@@ -311,13 +451,20 @@ impl Shop {
             return None;
         }
         self.time_left -= dt;
-        (self.time_left <= 0.0).then(|| {
-            self.time_left = 0.0;
-            if self.earned < self.quota() {
-                self.strikes += 1;
-            }
-            self.report()
-        })
+        (self.time_left <= 0.0).then(|| self.close_day())
+    }
+
+    /// Kepenk iner: sahteler sayılır, kota bakılır, haraç ödenir.
+    fn close_day(&mut self) -> DayReport {
+        self.time_left = 0.0;
+        self.earned = self.earned.saturating_sub(self.counterfeit);
+        self.wallet = self.wallet.saturating_sub(self.counterfeit);
+        if self.earned < self.quota() {
+            self.strikes += 1;
+        }
+        let tribute = self.wallet.min(self.quota());
+        self.wallet -= tribute;
+        DayReport { tribute, ..self.report() }
     }
 
     pub fn report(&self) -> DayReport {
@@ -328,6 +475,10 @@ impl Shop {
             served: self.served,
             lost: self.lost,
             strikes: self.strikes,
+            counterfeit: self.counterfeit,
+            tribute: 0,
+            stolen: self.stolen,
+            bounty: self.bounty,
         }
     }
 
@@ -337,6 +488,9 @@ impl Shop {
 
     pub fn start_next_day(&mut self) {
         self.day += 1;
+        self.counterfeit = 0;
+        self.stolen = 0;
+        self.bounty = 0;
         self.earned = 0;
         self.served = 0;
         self.lost = 0;
@@ -468,5 +622,72 @@ mod tests {
         // yalnız %100 zam müşteri kaçırır
         assert_eq!(rate(CustomerKind::RedDemon, 50).1, 0);
         assert!(rate(CustomerKind::RedDemon, 100).1 > 0);
+    }
+
+    #[test]
+    fn counterfeit_is_deducted_and_tribute_paid() {
+        let mut shop = Shop::new(2);
+        shop.credit(Sale { price: 300, tip: 0 }, false);
+        shop.credit(Sale { price: 100, tip: 0 }, true);
+        let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
+        assert_eq!((r.earned, r.counterfeit), (300, 100));
+        assert!(r.met());
+        assert_eq!(r.tribute, 200);
+        assert_eq!(shop.wallet, 100);
+        // sahte sayılmasaydı kota tutardı, sayılınca tutmaz
+        let mut shop = Shop::new(2);
+        shop.credit(Sale { price: 150, tip: 0 }, false);
+        shop.credit(Sale { price: 100, tip: 0 }, true);
+        let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
+        assert!(!r.met());
+        assert_eq!((r.strikes, r.tribute, shop.wallet), (1, 150, 0));
+    }
+
+    #[test]
+    fn stock_take_buy_and_theft() {
+        let mut shop = Shop::new(4);
+        let p = Product::CursedSkull;
+        for _ in 0..START_STOCK {
+            assert!(shop.take(p));
+        }
+        assert!(!shop.take(p));
+        shop.put_back(p);
+        assert_eq!(shop.stock[p.index()], 1);
+        assert!(!shop.buy(p, 1));
+        shop.wallet = 100;
+        assert!(shop.buy(p, 2));
+        assert_eq!((shop.stock[p.index()], shop.wallet), (3, 20));
+        assert_eq!(shop.steal(p), THEFT);
+        assert_eq!(shop.steal(p), 1);
+        assert_eq!(shop.stolen, 3);
+    }
+
+    #[test]
+    fn orbs_and_fakes_follow_kind() {
+        let fake_rate = |kind: CustomerKind| {
+            let mut shop = Shop::new(8);
+            let (mut orbs, mut fakes) = (0, 0);
+            for _ in 0..4000 {
+                if let Payment::Orb { fake } = shop.payment(kind) {
+                    orbs += 1;
+                    fakes += fake.is_some() as u32;
+                }
+            }
+            (orbs as f32 / 4000.0, fakes as f32 / orbs as f32)
+        };
+        let (orbs, hooded) = fake_rate(CustomerKind::Hooded);
+        assert!((orbs - ORB_CHANCE).abs() < 0.05);
+        let (_, accountant) = fake_rate(CustomerKind::Accountant);
+        assert!(hooded > 0.45 && accountant < 0.2);
+    }
+
+    #[test]
+    fn thief_only_from_day_two() {
+        let mut shop = Shop::new(6);
+        assert!((0..50).all(|_| shop.thief_at().is_none()));
+        shop.day = 3;
+        let at: Vec<f32> = (0..200).filter_map(|_| shop.thief_at()).collect();
+        assert!(!at.is_empty());
+        assert!(at.iter().all(|t| (30.0..=DAY_LENGTH - 30.0).contains(t)));
     }
 }

@@ -7,7 +7,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::customer::{Customer, Step};
 use crate::lang::Lang;
-use crate::rules::{Haggle, Product, MARKUPS};
+use crate::rules::{Haggle, Payment, Product, MARKUPS};
 use crate::sound::{Cue, Sfx};
 use crate::world::{Bin, Hands, Kit, MainCamera, EYE, HOLD};
 use crate::{Popup, ShopRes, Speech};
@@ -92,6 +92,7 @@ pub enum Aim {
     Nothing,
     Bin(Product),
     Customer(Entity),
+    Thief(Entity),
 }
 
 #[derive(Resource, Default)]
@@ -160,6 +161,7 @@ pub fn aim(
     camera: Query<&GlobalTransform, With<MainCamera>>,
     bins: Query<(&Bin, &GlobalTransform)>,
     customers: Query<(Entity, &Customer, &GlobalTransform)>,
+    thieves: Query<(Entity, &crate::thief::Thief, &GlobalTransform)>,
     mut aim: ResMut<Aim>,
 ) {
     let Ok(cam) = camera.single() else {
@@ -185,6 +187,15 @@ pub fn aim(
             && d < REACH_CUSTOMER
         {
             best = (d, Aim::Customer(e));
+        }
+    }
+    for (e, th, t) in &thieves {
+        if let Some((center, r)) = th.hitbox(t.translation())
+            && let Some(d) = ray_hits(origin, dir, center, r)
+            && d < best.0
+            && d < REACH_CUSTOMER
+        {
+            best = (d, Aim::Thief(e));
         }
     }
     if *aim != best.1 {
@@ -217,7 +228,7 @@ pub fn interact(
         if holding.product.is_some() {
             sfx.play(Cue::PutBack, 0.6, 1.0);
         }
-        drop_held(&mut commands, &mut holding);
+        return_held(&mut commands, &mut holding, &mut shop);
         return;
     }
     // R: nişangâhtaki müşteriden istenen zammı değiştir (0 → 25 → 50 → 100 → 0)
@@ -235,7 +246,12 @@ pub fn interact(
     match (*aim, holding.product) {
         (Aim::Bin(p), held) => {
             if held != Some(p) {
-                drop_held(&mut commands, &mut holding);
+                return_held(&mut commands, &mut holding, &mut shop);
+                if !shop.0.take(p) {
+                    popup.show(lang.sold_out(p));
+                    sfx.play(Cue::Wrong, 0.5, 1.2);
+                    return;
+                }
                 if let Ok(cam) = camera.single() {
                     take(&mut commands, &kit, &mut holding, p, cam);
                     let pitch = match p {
@@ -260,14 +276,26 @@ pub fn interact(
                 let who = lang.customer(order.kind);
                 match shop.0.offer(&order, c.left, markup) {
                     Haggle::Accept(sale) => {
-                        c.step = Step::Leaving;
-                        let roll = shop.0.roll(8);
-                        let line = if markup > 0 { lang.haggle(order.kind, true, roll) } else { lang.thanks(order.kind, order.wants, roll) };
-                        speech.say(who, line, 3.5);
-                        popup.show(lang.sold(sale.price, sale.tip));
                         drop_held(&mut commands, &mut holding);
-                        sfx.play(Cue::Sale, 0.8, 1.0);
-                        sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
+                        let roll = shop.0.roll(8);
+                        match shop.0.payment(order.kind) {
+                            Payment::Coins => {
+                                shop.0.credit(sale, false);
+                                c.step = Step::Leaving;
+                                let line = if markup > 0 { lang.haggle(order.kind, true, roll) } else { lang.thanks(order.kind, order.wants, roll) };
+                                speech.say(who, line, 3.5);
+                                popup.show(lang.sold(sale.price, sale.tip));
+                                sfx.play(Cue::Sale, 0.8, 1.0);
+                                sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
+                            }
+                            Payment::Orb { fake } => {
+                                // karar vermek için müşteri biraz daha bekler
+                                c.left = c.left.max(10.0);
+                                crate::orb::place(&mut commands, &kit, &mut c, sale, fake, None);
+                                speech.say(who, lang.pays_with_orb(roll).to_string(), 99.0);
+                                sfx.play(Cue::PutBack, 0.7, 1.4);
+                            }
+                        }
                     }
                     Haggle::Refuse => {
                         // ürün elde kalır, zam sıfırlanır, sabır yanar
@@ -305,6 +333,15 @@ pub fn take(commands: &mut Commands, kit: &Kit, holding: &mut Holding, p: Produc
     holding.model = Some(model);
 }
 
+/// Eldekini rafa geri koy: stoğa döner.
+fn return_held(commands: &mut Commands, holding: &mut Holding, shop: &mut ShopRes) {
+    if let Some(p) = holding.product {
+        shop.0.put_back(p);
+    }
+    drop_held(commands, holding);
+}
+
+/// Eldeki ürün müşteriye geçti (stoktan zaten düşmüştü).
 fn drop_held(commands: &mut Commands, holding: &mut Holding) {
     if let Some(m) = holding.model.take() {
         commands.entity(m).despawn();

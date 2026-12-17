@@ -152,7 +152,9 @@ pub fn update(
     speech: Res<Speech>,
     popup: Res<Popup>,
     day_over: Res<DayOver>,
+    wholesale: Res<crate::Wholesale>,
     customers: Query<&Customer>,
+    orbs: Query<&crate::orb::Orb>,
     mut texts: Query<(&Field, &mut Text, &mut TextColor)>,
     mut speech_box: Query<&mut Visibility, (With<SpeechBox>, Without<ReportBox>)>,
     mut report_box: Query<&mut Visibility, (With<ReportBox>, Without<SpeechBox>)>,
@@ -186,7 +188,8 @@ pub fn update(
             Field::Speaker => speech.who.clone(),
             Field::Line => speech.line.clone(),
             Field::AimLabel => match *aim {
-                crate::player::Aim::Bin(p) => format!("{} · {} {}", lang.product(p), p.price(), lang.souls()),
+                crate::player::Aim::Bin(p) => lang.bin_label(p, s.stock[p.index()]),
+                crate::player::Aim::Thief(_) => lang.thief_label().to_string(),
                 crate::player::Aim::Customer(e) => match customers.get(e) {
                     Ok(c) if c.step == crate::customer::Step::Waiting => {
                         let m = crate::rules::MARKUPS[c.markup];
@@ -196,9 +199,16 @@ pub fn update(
                 },
                 _ => String::new(),
             },
-            Field::Hint => lang.hint(holding.product.is_some()).to_string(),
+            Field::Hint => {
+                if customers.iter().any(|c| c.step == crate::customer::Step::Paying) {
+                    lang.pay_hint(orbs.iter().any(|o| o.inspecting)).to_string()
+                } else {
+                    lang.hint(holding.product.is_some()).to_string()
+                }
+            }
             Field::Popup => popup.text.clone(),
             Field::Report => match day_over.0 {
+                Some(_) if wholesale.0 => lang.wholesale(s),
                 Some(r) => lang.day_over(&r),
                 None => String::new(),
             },

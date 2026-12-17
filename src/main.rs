@@ -10,6 +10,8 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod customer;
+mod orb;
+mod thief;
 mod hud;
 mod lang;
 mod player;
@@ -34,6 +36,10 @@ pub struct ShopRes(pub Shop);
 /// Gün bittiyse raporu; Enter'a basılınca temizlenir.
 #[derive(Resource, Default)]
 pub struct DayOver(pub Option<DayReport>);
+
+/// Gün sonu raporundan sonra gece toptancısı açık mı.
+#[derive(Resource, Default)]
+pub struct Wholesale(pub bool);
 
 /// Konuşma kutusundaki son cümle.
 #[derive(Resource, Default)]
@@ -122,6 +128,8 @@ fn main() {
         .insert_resource(ShopRes(shot_shop(seed)))
         .insert_resource(Shot { path: shot_path, stage: 0 })
         .init_resource::<DayOver>()
+        .init_resource::<Wholesale>()
+        .init_resource::<thief::Plan>()
         .init_resource::<Speech>()
         .init_resource::<Popup>()
         .init_resource::<player::Look>()
@@ -137,7 +145,10 @@ fn main() {
                 player::aim,
                 autopilot,
                 player::interact,
+                orb::decide,
+                thief::shoo,
                 customer::flow,
+                thief::run,
                 clock,
                 fade_texts,
                 hud::update,
@@ -146,7 +157,7 @@ fn main() {
                 .chain(),
         )
         .add_systems(Update, (world::animate,
-                world::no_view_shadows, customer::find_heads, customer::animate, player::bob_held, shot_capture))
+                world::no_view_shadows, world::show_stock, orb::animate, customer::find_heads, customer::animate, player::bob_held, shot_capture, stage_scene))
         .run();
 }
 
@@ -162,17 +173,40 @@ fn shot_shop(seed: u64) -> Shop {
 }
 
 /// Dükkân saati; gün bitince rapor açılır, Enter yeni günü başlatır.
-fn clock(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut shop: ResMut<ShopRes>, mut over: ResMut<DayOver>, mut sfx: ResMut<sound::Sfx>) {
+fn clock(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut shop: ResMut<ShopRes>,
+    mut over: ResMut<DayOver>,
+    mut wholesale: ResMut<Wholesale>,
+    mut sfx: ResMut<sound::Sfx>,
+) {
     if over.0.is_some() {
-        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
+        let enter = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter);
+        if wholesale.0 {
+            // gece toptancısı: 1-6 bir tane, Shift ile beşli
+            const DIGITS: [KeyCode; 6] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit6];
+            let many = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+            for (i, key) in DIGITS.into_iter().enumerate() {
+                if keys.just_pressed(key) {
+                    let ok = shop.0.buy(Product::ALL[i], if many { 5 } else { 1 });
+                    sfx.play(if ok { sound::Cue::Sale } else { sound::Cue::Wrong }, 0.6, if ok { 1.2 } else { 1.0 });
+                }
+            }
+            if enter {
+                shop.0.start_next_day();
+                wholesale.0 = false;
+                over.0 = None;
+            }
+        } else if enter {
             if shop.0.fired() {
                 // kovuldun: yeni dükkâncı, birinci gün
                 let seed = shop.0.roll(usize::MAX) as u64;
                 shop.0 = rules::Shop::new(seed);
+                over.0 = None;
             } else {
-                shop.0.start_next_day();
+                wholesale.0 = true;
             }
-            over.0 = None;
         }
         return;
     }
@@ -224,10 +258,63 @@ fn autopilot(
     look.yaw = std::env::var("INFERNAL_SHOT_YAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
     look.pitch = if look.yaw.abs() > 1.0 { -0.3 } else { -0.1 };
     if holding.product.is_none()
+        && shot_scene().as_deref() != Some("orb")
         && time.elapsed_secs() > 1.0
         && let Ok(cam) = camera.single()
     {
         player::take(&mut commands, &kit, &mut holding, Product::SoulJar, cam);
+    }
+}
+
+/// `INFERNAL_SHOT_SCENE`: orb (sahte küre muayenede), thief (hırsız imp),
+/// wholesale (gece toptancısı).
+fn shot_scene() -> Option<String> {
+    std::env::var("INFERNAL_SHOT_SCENE").ok()
+}
+
+fn stage_scene(
+    mut commands: Commands,
+    time: Res<Time>,
+    shot: Res<Shot>,
+    kit: Res<world::Kit>,
+    camera: Query<Entity, With<world::MainCamera>>,
+    mut shop: ResMut<ShopRes>,
+    mut over: ResMut<DayOver>,
+    mut wholesale: ResMut<Wholesale>,
+    mut plan: ResMut<thief::Plan>,
+    mut customers: Query<&mut customer::Customer>,
+    mut speech: ResMut<Speech>,
+    lang: Res<Lang>,
+    mut done: Local<bool>,
+) {
+    if !shot.active() || *done {
+        return;
+    }
+    let t = time.elapsed_secs();
+    match shot_scene().as_deref() {
+        Some("wholesale") if t > 2.0 => {
+            shop.0.wallet = 180;
+            shop.0.stock[2] = 1;
+            over.0 = Some(shop.0.report());
+            wholesale.0 = true;
+            *done = true;
+        }
+        Some("thief") if t > 2.5 => {
+            plan.day = shop.0.day;
+            plan.at = Some(shop.0.time_left + 1.0);
+            *done = true;
+        }
+        Some("orb") if t > 5.0 => {
+            if let Some(mut c) = customers.iter_mut().find(|c| c.step == customer::Step::Waiting)
+                && let Ok(cam) = camera.single()
+            {
+                let sale = rules::Sale { price: 50, tip: 0 };
+                orb::place(&mut commands, &kit, &mut c, sale, Some(rules::Flaw::Stamp), Some(cam));
+                speech.say(lang.customer(c.order.kind), lang.pays_with_orb(1).to_string(), 99.0);
+                *done = true;
+            }
+        }
+        _ => {}
     }
 }
 

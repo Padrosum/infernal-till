@@ -21,6 +21,9 @@ Rust + Bevy 0.20. Linux ve Windows.
 - **Sol tık**: nişangâhtaki ürünü al / elindekini müşteriye ver
 - **R**: nişangâhtaki müşteriden zam iste (+%25 / +%50 / +%100); kabul ederse
   fazlasını öder, etmezse sabrı yanar, %100'de çekip gidebilir
+- **F / E / Q**: müşteri ruh küresiyle öderse küreyi incele / kabul et / sahte diye reddet
+- **Sol tık hırsız impe**: kovala
+- **1–6, Shift+1–6**: gece toptancısında bir / beş tane stok al
 - **Sağ tık**: elindekini rafa geri koy
 - **Enter**: gün sonu raporundan sonraki güne geç
 
@@ -35,6 +38,16 @@ Her müşteri her ürünü isteyebilir; arka arkaya aynı tip ya da aynı ürün
 Her tipin istek, teşekkür, yanlış ürün ve kaçış için birkaç rastgele repliği
 var. Hızlı servis %20 bahşiş getirir; yanlış ürün sabrı keser.
 
+### Stok, haraç ve sahte ruhlar
+
+Raflar sınırlı: her üründen 5 taneyle açarsın, biten ürün satılamaz. Gün
+bitince kasadan kota kadar haraç alınır; kalan ruhla gece Mammon Toptan'dan
+etiket fiyatının %40'ına stok alırsın. Ödemelerin bir kısmı ruh küresiyle
+gelir: **F** ile yakından bak, **E** kabul, **Q** red. Sahteyi yakalarsan 10 ruh
+ödül; gerçeği reddedersen müşteri kırılıp gider; sahteyi kabul edersen gün sonu
+sayımında kazançtan düşer. 2. günden itibaren hırsız imp tezgâhtaki yığınlara
+dadanır; tıklamazsan iki ürün kapar.
+
 ## Çalıştırma
 
 ```bash
@@ -48,6 +61,7 @@ Ortam değişkenleri:
 | `INFERNAL_LANG=en` | İngilizce arayüz (varsayılan Türkçe) |
 | `INFERNAL_SHOT=dosya.png` | Kendi kendine oynar, 7. saniyede ekran görüntüsü alır, kapanır |
 | `INFERNAL_SHOT_KIND=0..6` | Çekimde gelecek müşteri tipi (kızıl, göz, kukuleta, imp, muhasebeci, iskelet, obur) |
+| `INFERNAL_SHOT_SCENE=orb\|thief\|wholesale` | Çekimde sahte küre muayenesi, hırsız imp ya da gece toptancısı |
 | `INFERNAL_SHOT_FIRED=1` | Çekimde gün hemen biter, kovulma ekranı görünür |
 | `INFERNAL_SHOT_YAW=3.14` | Çekimde arkaya, duvar rafına bak |
 | `INFERNAL_RES=480x360` | PS2 tuval çözünürlüğünü zorlar |
@@ -84,7 +98,9 @@ vinyetle pencereye keskin büyütülür.
 - **Faz 0.5 · Çeşitlilik** ✅ 6 ürün, 7 müşteri tipi, rastgele replikler, arka raf
 - **Faz 1 · Çekirdek döngü** 🔨 kota kaçınca ihtar, 3. ihtarda kovulma ✅; R ile zam/pazarlık
   (müşteri tipine göre kabul, ret, çekip gitme) ✅; 10 dakikalık eğlence testi ve denge ayarı
-- **Faz 2 · Derinlik**: sahte ruh muayenesi, hırsız imp, gece stok ve toptancı
+- **Faz 2 · Derinlik** ✅ sınırlı stok, gün sonu haracı, gece toptancısı (Mammon Toptan);
+  ödemelerin %40'ı ruh küresiyle, sahtesinin kusuru muayenede görülür (yeşil ışık, çatlak,
+  "LİMBO" damgası, titreme); 2. günden itibaren hırsız imp
 - **Faz 3 · Atmosfer**: ses, müşteri animasyonları, daha fazla diyalog
 - **Faz 4 · İçerik**: 10–15 günlük kampanya, olaylar, son
 - **Faz 5 · Yayın**: ayarlar, kayıt, gamepad, itch.io demosu

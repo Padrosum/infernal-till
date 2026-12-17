@@ -463,6 +463,40 @@ def build_products():
     export("pepper", pp)
 
 
+def build_orbs():
+    """Ruh küresi: pirinç kaide üstünde mavi parlayan küre, içinde yüz. Sahteler:
+    yeşilimsi ışık, çatlak kabuk, "LİMBO" damgası (titreme kodda)."""
+    variants = [("soul_orb", None), ("soul_orb_green", "green"), ("soul_orb_cracked", "crack"), ("soul_orb_stamped", "stamp")]
+    for name, flaw in variants:
+        lib.reset()
+        brass = ps2.flat("orb-brass", (0.62, 0.45, 0.18), metal=0.7, rough=0.4)
+        if flaw == "green":
+            glow = ps2.flat("orb-glow-bad", (0.45, 0.75, 0.3), emit=(0.35, 0.7, 0.15), strength=1.1)
+        else:
+            glow = ps2.flat("orb-glow", (0.3, 0.7, 1.0), emit=(0.2, 0.6, 1.0), strength=1.8)
+        face = ps2.flat("orb-face", (0.9, 0.97, 1.0), emit=(0.8, 0.95, 1.0), strength=2.2)
+        dark = ps2.flat("orb-dark", (0.03, 0.02, 0.02))
+        o = [ps2.tube("base", (0, 0, 0.0), (0, 0, 0.025), 0.05, 0.042, brass, seg=8),
+             ps2.tube("neck", (0, 0, 0.025), (0, 0, 0.04), 0.03, 0.04, brass, seg=8)]
+        for k in range(3):  # kaidenin pençeleri küreyi tutar
+            a = k * 2 * math.pi / 3
+            o.append(ps2.tube(f"claw{k}", (math.cos(a) * 0.035, math.sin(a) * 0.035, 0.035),
+                              (math.cos(a) * 0.05, math.sin(a) * 0.05, 0.08), 0.006, 0.004, brass, seg=4))
+        o.append(ps2.ball("orb", (0, 0, 0.085), (0.055, 0.055, 0.055), glow, seg=12, rings=9))
+        # içindeki ruhun yüzü (oyuncuya, -Y'ye bakar): iki göz, açık ağız
+        for sx in (-1, 1):
+            o.append(ps2.ball(f"eye{sx}", (sx * 0.015, -0.05, 0.095), (0.008, 0.006, 0.01), face, seg=5, rings=3))
+        o.append(ps2.ball("mouth", (0, -0.052, 0.07), (0.01, 0.006, 0.014), face, seg=5, rings=3))
+        if flaw == "crack":
+            for k, (a, b) in enumerate([((-0.03, -0.047, 0.12), (0.0, -0.056, 0.09)), ((0.0, -0.056, 0.09), (0.02, -0.052, 0.065)),
+                                        ((0.0, -0.056, 0.09), (0.035, -0.045, 0.105)), ((0.02, -0.052, 0.065), (0.04, -0.04, 0.06))]):
+                o.append(ps2.tube(f"crack{k}", a, b, 0.004, 0.003, dark, seg=3))
+        if flaw == "stamp":
+            ink = ps2.flat("orb-stamp", (0.6, 0.05, 0.03))
+            o.append(text_mesh("stamp", "LİMBO", (-0.034, -0.052, 0.043), 0.02, ink, rot=(math.pi / 2, 0, 0)))
+        export(name, o)
+
+
 def main():
     lib.reset()
     build_shop()
@@ -472,6 +506,7 @@ def main():
     build_hands()
     lib.reset()
     build_products()
+    build_orbs()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ use bevy::light::GlobalAmbientLight;
 use bevy::prelude::*;
 
 use crate::ps2::{camera_bundle, Canvas};
-use crate::rules::{CustomerKind, Product};
+use crate::rules::{CustomerKind, Flaw, Product};
 
 /// Oyuncunun göz noktası.
 pub const EYE: Vec3 = Vec3::new(0.0, 1.66, 0.7);
@@ -29,6 +29,10 @@ pub struct Hands;
 #[derive(Component)]
 pub struct Bin(pub Product);
 
+/// Yığındaki tek bir ürün modeli; stok azaldıkça sırayla gizlenir.
+#[derive(Component)]
+pub struct BinCopy(pub usize);
+
 #[derive(Component)]
 pub struct Flicker {
     pub base: f32,
@@ -40,6 +44,8 @@ pub struct Flicker {
 pub struct Kit {
     products: [Handle<WorldAsset>; 6],
     customers: [Handle<WorldAsset>; 7],
+    /// Ruh küreleri: gerçek, yeşil, çatlak, damgalı.
+    orbs: [Handle<WorldAsset>; 4],
 }
 
 impl Kit {
@@ -49,6 +55,17 @@ impl Kit {
 
     pub fn customer(&self, k: CustomerKind) -> Handle<WorldAsset> {
         self.customers[k.index()].clone()
+    }
+
+    /// Kusura göre küre modeli (titreme gerçek modelle, kodla yapılır).
+    pub fn orb(&self, fake: Option<Flaw>) -> Handle<WorldAsset> {
+        let i = match fake {
+            None | Some(Flaw::Flicker) => 0,
+            Some(Flaw::Color) => 1,
+            Some(Flaw::Crack) => 2,
+            Some(Flaw::Stamp) => 3,
+        };
+        self.orbs[i].clone()
     }
 }
 
@@ -79,6 +96,12 @@ pub fn spawn_world(mut commands: Commands, assets: Res<AssetServer>, canvas: Res
             scene(&assets, "models/skeleton.glb"),
             scene(&assets, "models/glutton.glb"),
         ],
+        orbs: [
+            scene(&assets, "models/soul_orb.glb"),
+            scene(&assets, "models/soul_orb_green.glb"),
+            scene(&assets, "models/soul_orb_cracked.glb"),
+            scene(&assets, "models/soul_orb_stamped.glb"),
+        ],
     };
     commands.spawn(WorldAssetRoot(scene(&assets, "models/shop.glb")));
     commands.spawn(WorldAssetRoot(scene(&assets, "models/cave.glb")));
@@ -97,6 +120,7 @@ pub fn spawn_world(mut commands: Commands, assets: Res<AssetServer>, canvas: Res
         let bin = commands.spawn((Bin(product), Transform::from_translation(at), Visibility::default())).id();
         for (i, off) in [Vec3::new(-0.08, 0.0, 0.06), Vec3::new(0.08, 0.0, 0.04), Vec3::new(0.0, 0.0, -0.1)].into_iter().enumerate() {
             commands.spawn((
+                BinCopy(i),
                 WorldAssetRoot(kit.product(product)),
                 Transform::from_translation(off).with_rotation(Quat::from_rotation_y(i as f32 * 1.3 - 0.3)),
                 ChildOf(bin),
@@ -167,6 +191,20 @@ pub fn no_view_shadows(
     for e in &meshes {
         if parents.iter_ancestors(e).any(|a| a == camera) {
             commands.entity(e).insert(bevy::light::NotShadowCaster);
+        }
+    }
+}
+
+/// Yığında stok kadar model görünür (en çok üç).
+pub fn show_stock(shop: Res<crate::ShopRes>, bins: Query<&Bin>, mut copies: Query<(&BinCopy, &ChildOf, &mut Visibility)>) {
+    if !shop.is_changed() {
+        return;
+    }
+    for (copy, parent, mut vis) in &mut copies {
+        let Ok(bin) = bins.get(parent.parent()) else { continue };
+        let want = if (copy.0 as u32) < shop.0.stock[bin.0.index()] { Visibility::Inherited } else { Visibility::Hidden };
+        if *vis != want {
+            *vis = want;
         }
     }
 }
