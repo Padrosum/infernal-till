@@ -25,6 +25,8 @@ pub struct Customer {
     pub order: Order,
     pub left: f32,
     pub step: Step,
+    /// Sorulan zam: `rules::MARKUPS` içindeki sıra (0 = zamsız).
+    pub markup: usize,
     phase: f32,
     /// Son ayak sesinden beri yürünen yol.
     stride: f32,
@@ -68,7 +70,7 @@ fn facing(dir: Vec3) -> Quat {
 
 fn spawn_customer(commands: &mut Commands, kit: &Kit, order: Order, phase: f32) {
     commands.spawn((
-        Customer { order, left: order.patience, step: Step::Arriving, phase, stride: 0.0 },
+        Customer { order, left: order.patience, step: Step::Arriving, markup: 0, phase, stride: 0.0 },
         WorldAssetRoot(kit.customer(order.kind)),
         Transform::from_translation(ENTRY).with_rotation(facing(SERVE_SPOT - ENTRY)),
     ));

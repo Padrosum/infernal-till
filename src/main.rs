@@ -119,7 +119,7 @@ fn main() {
         .add_plugins(ps2::Ps2Plugin)
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(Lang::from_env())
-        .insert_resource(ShopRes(Shop::new(seed)))
+        .insert_resource(ShopRes(shot_shop(seed)))
         .insert_resource(Shot { path: shot_path, stage: 0 })
         .init_resource::<DayOver>()
         .init_resource::<Speech>()
@@ -150,11 +150,28 @@ fn main() {
         .run();
 }
 
+/// `INFERNAL_SHOT_FIRED=1`: çekimde gün 3 saniyede biter ve üçüncü ihtarla
+/// kovulma ekranı görünür.
+fn shot_shop(seed: u64) -> Shop {
+    let mut shop = Shop::new(seed);
+    if std::env::var_os("INFERNAL_SHOT").is_some() && std::env::var_os("INFERNAL_SHOT_FIRED").is_some() {
+        shop.strikes = rules::MAX_STRIKES - 1;
+        shop.time_left = 3.0;
+    }
+    shop
+}
+
 /// Dükkân saati; gün bitince rapor açılır, Enter yeni günü başlatır.
 fn clock(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, mut shop: ResMut<ShopRes>, mut over: ResMut<DayOver>, mut sfx: ResMut<sound::Sfx>) {
     if over.0.is_some() {
         if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
-            shop.0.start_next_day();
+            if shop.0.fired() {
+                // kovuldun: yeni dükkâncı, birinci gün
+                let seed = shop.0.roll(usize::MAX) as u64;
+                shop.0 = rules::Shop::new(seed);
+            } else {
+                shop.0.start_next_day();
+            }
             over.0 = None;
         }
         return;

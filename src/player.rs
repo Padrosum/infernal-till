@@ -7,7 +7,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 
 use crate::customer::{Customer, Step};
 use crate::lang::Lang;
-use crate::rules::Product;
+use crate::rules::{Haggle, Product, MARKUPS};
 use crate::sound::{Cue, Sfx};
 use crate::world::{Bin, Hands, Kit, MainCamera, EYE, HOLD};
 use crate::{Popup, ShopRes, Speech};
@@ -195,6 +195,7 @@ pub fn aim(
 pub fn interact(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     aim: Res<Aim>,
     lang: Res<Lang>,
@@ -217,6 +218,15 @@ pub fn interact(
             sfx.play(Cue::PutBack, 0.6, 1.0);
         }
         drop_held(&mut commands, &mut holding);
+        return;
+    }
+    // R: nişangâhtaki müşteriden istenen zammı değiştir (0 → 25 → 50 → 100 → 0)
+    if keys.just_pressed(KeyCode::KeyR)
+        && let Aim::Customer(e) = *aim
+        && let Ok(mut c) = customers.get_mut(e)
+    {
+        c.markup = (c.markup + 1) % MARKUPS.len();
+        sfx.play(Cue::Tick, 0.6, 0.8 + c.markup as f32 * 0.25);
         return;
     }
     if !mouse.just_pressed(MouseButton::Left) {
@@ -246,14 +256,35 @@ pub fn interact(
             };
             if c.order.wants == p {
                 let order = c.order;
-                let sale = shop.0.sell(&order, c.left);
-                c.step = Step::Leaving;
-                let line = lang.thanks(order.kind, order.wants, shop.0.roll(8));
-                speech.say(lang.customer(order.kind), line, 3.5);
-                popup.show(lang.sold(sale.price, sale.tip));
-                drop_held(&mut commands, &mut holding);
-                sfx.play(Cue::Sale, 0.8, 1.0);
-                sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
+                let markup = MARKUPS[c.markup];
+                let who = lang.customer(order.kind);
+                match shop.0.offer(&order, c.left, markup) {
+                    Haggle::Accept(sale) => {
+                        c.step = Step::Leaving;
+                        let roll = shop.0.roll(8);
+                        let line = if markup > 0 { lang.haggle(order.kind, true, roll) } else { lang.thanks(order.kind, order.wants, roll) };
+                        speech.say(who, line, 3.5);
+                        popup.show(lang.sold(sale.price, sale.tip));
+                        drop_held(&mut commands, &mut holding);
+                        sfx.play(Cue::Sale, 0.8, 1.0);
+                        sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
+                    }
+                    Haggle::Refuse => {
+                        // ürün elde kalır, zam sıfırlanır, sabır yanar
+                        c.markup = 0;
+                        c.left = (c.left - 5.0).max(0.5);
+                        let line = lang.haggle(order.kind, false, shop.0.roll(8));
+                        speech.say(who, line, 3.5);
+                        sfx.play(Cue::Angry(order.kind), 0.8, 1.0);
+                    }
+                    Haggle::StormOff => {
+                        c.step = Step::Leaving;
+                        let line = lang.walked_out(order.kind, order.wants, shop.0.roll(8));
+                        speech.say(who, line, 3.5);
+                        sfx.play(Cue::Wrong, 0.6, 0.8);
+                        sfx.play(Cue::Angry(order.kind), 0.9, 0.9);
+                    }
+                }
             } else {
                 c.left = (c.left - 4.0).max(0.5);
                 let line = lang.wrong(c.order.kind, c.order.wants, shop.0.roll(8));

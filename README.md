@@ -19,6 +19,8 @@ Rust + Bevy 0.20. Linux ve Windows.
 - **Fare**: bak (tıklayınca fare kilitlenir, `Esc` bırakır)
 - **WASD**: kulübe içinde yürü (tezgâhı geçemezsin)
 - **Sol tık**: nişangâhtaki ürünü al / elindekini müşteriye ver
+- **R**: nişangâhtaki müşteriden zam iste (+%25 / +%50 / +%100); kabul ederse
+  fazlasını öder, etmezse sabrı yanar, %100'de çekip gidebilir
 - **Sağ tık**: elindekini rafa geri koy
 - **Enter**: gün sonu raporundan sonraki güne geç
 
@@ -46,6 +48,7 @@ Ortam değişkenleri:
 | `INFERNAL_LANG=en` | İngilizce arayüz (varsayılan Türkçe) |
 | `INFERNAL_SHOT=dosya.png` | Kendi kendine oynar, 7. saniyede ekran görüntüsü alır, kapanır |
 | `INFERNAL_SHOT_KIND=0..6` | Çekimde gelecek müşteri tipi (kızıl, göz, kukuleta, imp, muhasebeci, iskelet, obur) |
+| `INFERNAL_SHOT_FIRED=1` | Çekimde gün hemen biter, kovulma ekranı görünür |
 | `INFERNAL_SHOT_YAW=3.14` | Çekimde arkaya, duvar rafına bak |
 | `INFERNAL_RES=480x360` | PS2 tuval çözünürlüğünü zorlar |
 | `INFERNAL_FPS=1` | Beş saniyede bir kare hızı |
@@ -79,7 +82,8 @@ vinyetle pencereye keskin büyütülür.
 
 - **Faz 0 · İskelet** ✅ tezgâh, FPS bakış, PS2 hattı, al-ver, 3 müşteri, gün/kota
 - **Faz 0.5 · Çeşitlilik** ✅ 6 ürün, 7 müşteri tipi, rastgele replikler, arka raf
-- **Faz 1 · Çekirdek döngü**: kota cezası kararı, pazarlık düğmesi, 10 dakikalık eğlence testi
+- **Faz 1 · Çekirdek döngü** 🔨 kota kaçınca ihtar, 3. ihtarda kovulma ✅; R ile zam/pazarlık
+  (müşteri tipine göre kabul, ret, çekip gitme) ✅; 10 dakikalık eğlence testi ve denge ayarı
 - **Faz 2 · Derinlik**: sahte ruh muayenesi, hırsız imp, gece stok ve toptancı
 - **Faz 3 · Atmosfer**: ses, müşteri animasyonları, daha fazla diyalog
 - **Faz 4 · İçerik**: 10–15 günlük kampanya, olaylar, son

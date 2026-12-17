@@ -165,7 +165,12 @@ pub fn update(
             Field::Day => format!("{}: {:02}", lang.day(), s.day),
             Field::Quota => {
                 color.0 = if s.earned >= s.quota() { GOLD } else { INK };
-                format!("{}: {} / {} {}", lang.quota(), s.earned, s.quota(), lang.souls())
+                let strikes = if s.strikes > 0 {
+                    format!("   {} {}/{}", lang.strikes(), s.strikes, crate::rules::MAX_STRIKES)
+                } else {
+                    String::new()
+                };
+                format!("{}: {} / {} {}{strikes}", lang.quota(), s.earned, s.quota(), lang.souls())
             }
             Field::Souls => format!("{}: {}", lang.souls(), s.wallet),
             Field::Clock => {
@@ -182,12 +187,19 @@ pub fn update(
             Field::Line => speech.line.clone(),
             Field::AimLabel => match *aim {
                 crate::player::Aim::Bin(p) => format!("{} · {} {}", lang.product(p), p.price(), lang.souls()),
+                crate::player::Aim::Customer(e) => match customers.get(e) {
+                    Ok(c) if c.step == crate::customer::Step::Waiting => {
+                        let m = crate::rules::MARKUPS[c.markup];
+                        lang.offer(crate::rules::marked_up(c.order.wants.price(), m), m)
+                    }
+                    _ => String::new(),
+                },
                 _ => String::new(),
             },
             Field::Hint => lang.hint(holding.product.is_some()).to_string(),
             Field::Popup => popup.text.clone(),
             Field::Report => match day_over.0 {
-                Some(r) => lang.day_over(r.day, r.earned, r.quota, r.served, r.lost, r.met()),
+                Some(r) => lang.day_over(&r),
                 None => String::new(),
             },
         };

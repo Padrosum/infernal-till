@@ -12,6 +12,9 @@ struct Voice {
     thanks: &'static [&'static str],
     wrong: &'static [&'static str],
     leave: &'static [&'static str],
+    /// Zamlı teklifi kabul / ret.
+    haggle_yes: &'static [&'static str],
+    haggle_no: &'static [&'static str],
 }
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,6 +81,28 @@ impl Lang {
         self.line(self.voice(k).leave, roll, p)
     }
 
+    pub fn haggle(self, k: CustomerKind, accepted: bool, roll: usize) -> String {
+        let v = self.voice(k);
+        self.line(if accepted { v.haggle_yes } else { v.haggle_no }, roll, Product::SoulJar)
+    }
+
+    /// Nişangâh müşterideyken: istenen ürünün teklif edilen fiyatı.
+    pub fn offer(self, price: u32, markup: u32) -> String {
+        match (self, markup) {
+            (Lang::Tr, 0) => format!("Fiyat: {price} ruh    [R] Zam iste"),
+            (Lang::Tr, m) => format!("Teklif: {price} ruh (+%{m})    [R] Zammı değiştir"),
+            (Lang::En, 0) => format!("Price: {price} souls    [R] Mark up"),
+            (Lang::En, m) => format!("Asking: {price} souls (+{m}%)    [R] Change markup"),
+        }
+    }
+
+    pub fn strikes(self) -> &'static str {
+        match self {
+            Lang::Tr => "İHTAR",
+            Lang::En => "STRIKES",
+        }
+    }
+
     pub fn day(self) -> &'static str {
         match self {
             Lang::Tr => "GÜN",
@@ -123,9 +148,9 @@ impl Lang {
     pub fn hint(self, holding: bool) -> &'static str {
         match (self, holding) {
             (Lang::Tr, false) => "[Sol tık] Ürünü al    [Esc] Fareyi bırak",
-            (Lang::Tr, true) => "[Sol tık] Müşteriye ver    [Sağ tık] Rafa koy",
+            (Lang::Tr, true) => "[Sol tık] Müşteriye ver    [R] Zam iste    [Sağ tık] Rafa koy",
             (Lang::En, false) => "[LMB] Take item    [Esc] Release mouse",
-            (Lang::En, true) => "[LMB] Hand to customer    [RMB] Put back",
+            (Lang::En, true) => "[LMB] Hand to customer    [R] Mark up    [RMB] Put back",
         }
     }
 
@@ -138,15 +163,34 @@ impl Lang {
         }
     }
 
-    pub fn day_over(self, day: u32, earned: u32, quota: u32, served: u32, lost: u32, met: bool) -> String {
+    pub fn day_over(self, r: &crate::rules::DayReport) -> String {
+        let (day, earned, quota, served, lost, strikes, max) = (r.day, r.earned, r.quota, r.served, r.lost, r.strikes, crate::rules::MAX_STRIKES);
+        if r.fired() {
+            return match self {
+                Lang::Tr => format!(
+                    "KOVULDUN\n\nKotayı {max}. kez kaçırdın. Lucifer önlüğünü geri istiyor;\nseni kazanda ateşçi olarak değerlendirecekler.\n\nDayandığın gün: {day}\nSon gün kazanç: {earned} / {quota} ruh\n\n[Enter] Baştan başla"
+                ),
+                Lang::En => format!(
+                    "YOU'RE FIRED\n\nQuota missed {max} times. Lucifer wants the apron back;\nyou'll be reassigned to cauldron stoking.\n\nDays survived: {day}\nLast day: {earned} / {quota} souls\n\n[Enter] Start over"
+                ),
+            };
+        }
         match self {
             Lang::Tr => format!(
                 "GÜN {day:02} BİTTİ\n\nKazanç: {earned} / {quota} ruh\nHizmet: {served}   Kaçan: {lost}\n\n{}\n\n[Enter] Sonraki gün",
-                if met { "Yönetim memnun. Bu gece kimse kazana atılmıyor." } else { "Kota tutmadı. Yönetim bunu not etti." }
+                if r.met() {
+                    "Yönetim memnun. Bu gece kimse kazana atılmıyor.".to_string()
+                } else {
+                    format!("Kota tutmadı. İhtar {strikes}/{max}: {} kez daha olursa kovulursun.", max - strikes)
+                }
             ),
             Lang::En => format!(
                 "DAY {day:02} IS OVER\n\nEarned: {earned} / {quota} souls\nServed: {served}   Lost: {lost}\n\n{}\n\n[Enter] Next day",
-                if met { "Management is pleased. Nobody gets the cauldron tonight." } else { "Quota missed. Management has taken note." }
+                if r.met() {
+                    "Management is pleased. Nobody gets the cauldron tonight.".to_string()
+                } else {
+                    format!("Quota missed. Strike {strikes}/{max}: {} more and you're fired.", max - strikes)
+                }
             ),
         }
     }
@@ -156,6 +200,16 @@ impl Lang {
 const TR: [Voice; 7] = [
     Voice {
         name: "KIZIL İBLİS",
+        haggle_yes: &[
+            "\"Kazık bu! ...Al, al. Vaktim yok.\"",
+            "\"Patrona masraf diye yazarım. Tamam.\"",
+            "\"Hırsız seni. Saygı duydum.\"",
+        ],
+        haggle_no: &[
+            "\"O fiyata kendi ruhumu satarım, daha ucuza!\"",
+            "\"Bana kazık atmak mı? Ben kazık atan tarafım!\"",
+            "\"Ciddi misin? Eski fiyatı söyle.\"",
+        ],
         ask: &[
             "\"Bir {}, dükkâncı. Çabuk, ceza nöbetine geç kalıyorum.\"",
             "\"{} var mı? Patron bugün yine kırbaç denetimi yapacak.\"",
@@ -182,6 +236,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "ÇOK GÖZLÜ",
+        haggle_yes: &[
+            "*dokuz gözüyle de fiyata bakıp iç çekiyor, ödüyor*",
+            "*isteksizce bir pençe dolusu ruh bırakıyor*",
+            "*bir gözünden yaş akıyor ama ödüyor*",
+        ],
+        haggle_no: &[
+            "*bütün gözlerini fiyat etiketine dikip hırlıyor*",
+            "*başını sallıyor. Bütün gözleri de sallanıyor.*",
+            "*tezgâha hayır anlamına gelen bir salya bırakıyor*",
+        ],
         ask: &[
             "*{} tarafını gösterip hırıldıyor*",
             "*dokuz gözüyle aynı anda {} yığınına bakıyor*",
@@ -206,6 +270,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "KUKULETALI",
+        haggle_yes: &[
+            "\"...Kabul. Bunu hatırlayacağım.\"",
+            "\"Altın değil, zaman ödüyorum. Senin zamanını.\"",
+            "\"Pahalı. Ama kader ucuz değildir.\"",
+        ],
+        haggle_no: &[
+            "\"...Hayır.\"",
+            "\"Açgözlülük. Hoşuma gitti, ama hayır.\"",
+            "\"O fiyat seni bir gün bulacak.\"",
+        ],
         ask: &[
             "\"...{}.\"",
             "\"{}. Ve hiçbir şey sorma.\"",
@@ -230,6 +304,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "İMP",
+        haggle_yes: &[
+            "\"Annemin kartından çekiyorum! Hihihi!\"",
+            "\"Bütün harçlığım bu! Neyse, değer!\"",
+            "\"Tamam ama bunu kimseye söyleme!\"",
+        ],
+        haggle_no: &[
+            "\"Ne?! O kadar param yok ki!\"",
+            "\"Kazıkçı! Kazıkçı! KAZIKÇI!\"",
+            "\"Annemi çağırırım bak!\"",
+        ],
         ask: &[
             "\"Hihihi! Bir {}! Bir {}! Bir {}!\"",
             "\"Abi abi abi! Bir {} lazım, para annemden!\"",
@@ -254,6 +338,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "MUHASEBECİ İBLİS",
+        haggle_yes: &[
+            "\"Bütçede kalem var. Onaylandı.\"",
+            "\"Zam oranı makul. Gider olarak yazıyorum.\"",
+            "\"Fatura kesin lütfen. Zamlı fiyatla, üç nüsha.\"",
+        ],
+        haggle_no: &[
+            "\"Bu zam enflasyonun üzerinde. Reddedildi.\"",
+            "\"Fiyat listesine aykırı. Tutanak tutuyorum.\"",
+            "\"Yönetmelik 13-C: fahiş fiyata itiraz hakkım var.\"",
+        ],
         ask: &[
             "\"İyi günler. Form 66-B uyarınca bir {} talep ediyorum.\"",
             "\"Bir {}. Faturası üç nüsha olsun, kanla imzalı.\"",
@@ -278,6 +372,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "İSKELET",
+        haggle_yes: &[
+            "\"Pahalı... Kaburgamdan bir tane veriyorum, idare eder.\"",
+            "\"Peki. Zaten ölüyüm, param ne işime yarar.\"",
+            "*cebinden toz ve iki ruh çıkarıyor*",
+        ],
+        haggle_no: &[
+            "\"O kadar param yok. Bak, ceplerim bile yok.\"",
+            "\"Kemiklerime kadar soydun beni. Zaten kemiğim.\"",
+            "*takırdayarak itiraz ediyor*",
+        ],
         ask: &[
             "\"Bir {} lütfen. Kemiklerim sızlıyor. Yani... sadece kemiklerim var.\"",
             "\"Bir {} istiyorum. Param yok ama sonsuz vaktim var.\"",
@@ -302,6 +406,16 @@ const TR: [Voice; 7] = [
     },
     Voice {
         name: "OBUR",
+        haggle_yes: &[
+            "\"Açken fiyat sorulmaz. Ver şunu!\"",
+            "\"Pahalı mı? Lezzetli olsun yeter.\"",
+            "*parayı fırlatıp ürüne saldırıyor*",
+        ],
+        haggle_no: &[
+            "\"O paraya kazan dolusu çorba içerim!\"",
+            "\"Midem evet diyor, cüzdanım hayır.\"",
+            "*midesi itiraz edercesine gurulduyor*",
+        ],
         ask: &[
             "\"Bir {}. Yenir mi? Yenmese de yerim.\"",
             "\"{} ver. Sonra bir tane daha. Sonra hepsini.\"",
@@ -329,6 +443,16 @@ const TR: [Voice; 7] = [
 const EN: [Voice; 7] = [
     Voice {
         name: "RED DEMON",
+        haggle_yes: &[
+            "\"Highway robbery! ...Fine. No time.\"",
+            "\"I'll expense it to the boss. Deal.\"",
+            "\"You thief. I respect that.\"",
+        ],
+        haggle_no: &[
+            "\"I'd sell my own soul for less!\"",
+            "\"You're ripping ME off? I'm the one who rips!\"",
+            "\"Seriously? Tell me the old price.\"",
+        ],
         ask: &[
             "\"One {}, shopkeep. Quick, I'm late for punishment duty.\"",
             "\"Got any {}? The boss is doing whip inspections again.\"",
@@ -355,6 +479,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "MANY-EYES",
+        haggle_yes: &[
+            "*stares at the price with all nine eyes, sighs, pays*",
+            "*reluctantly drops a clawful of souls*",
+            "*a tear rolls from one eye, but it pays*",
+        ],
+        haggle_no: &[
+            "*glares at the price tag with every eye and growls*",
+            "*shakes its head. All its eyes shake too.*",
+            "*leaves a drool that clearly means no*",
+        ],
         ask: &[
             "*points at the {} and gurgles*",
             "*stares at the {} with all nine eyes at once*",
@@ -379,6 +513,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "THE HOODED",
+        haggle_yes: &[
+            "\"...Agreed. I will remember this.\"",
+            "\"I pay not in gold, but in time. Yours.\"",
+            "\"Expensive. But fate is never cheap.\"",
+        ],
+        haggle_no: &[
+            "\"...No.\"",
+            "\"Greed. I like it. But no.\"",
+            "\"That price will find you one day.\"",
+        ],
         ask: &[
             "\"...{}.\"",
             "\"{}. And ask nothing.\"",
@@ -403,6 +547,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "IMP",
+        haggle_yes: &[
+            "\"Charging it to mom's card! Hehehe!\"",
+            "\"That's all my allowance! Worth it!\"",
+            "\"Okay but don't tell anyone!\"",
+        ],
+        haggle_no: &[
+            "\"What?! I don't have that much!\"",
+            "\"Ripoff! Ripoff! RIPOFF!\"",
+            "\"I'm calling my mom!\"",
+        ],
         ask: &[
             "\"Hehehe! A {}! A {}! A {}!\"",
             "\"Mister mister mister! I need a {}, mom's paying!\"",
@@ -427,6 +581,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "ACCOUNTANT DEMON",
+        haggle_yes: &[
+            "\"There's a budget line. Approved.\"",
+            "\"Reasonable markup. Filing it as an expense.\"",
+            "\"Invoice, please. Marked-up price, triplicate.\"",
+        ],
+        haggle_no: &[
+            "\"That markup exceeds inflation. Rejected.\"",
+            "\"That violates the price list. I'm filing a report.\"",
+            "\"Regulation 13-C: I may contest excessive pricing.\"",
+        ],
         ask: &[
             "\"Good day. Per Form 66-B, I request one {}.\"",
             "\"One {}. Invoice in triplicate, signed in blood.\"",
@@ -451,6 +615,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "SKELETON",
+        haggle_yes: &[
+            "\"Pricey... I'll throw in a rib, call it even.\"",
+            "\"Fine. I'm dead, what do I need money for.\"",
+            "*pulls dust and two souls from nowhere*",
+        ],
+        haggle_no: &[
+            "\"I don't have that. Look, I don't even have pockets.\"",
+            "\"You've stripped me to the bone. Well. I am bone.\"",
+            "*rattles in protest*",
+        ],
         ask: &[
             "\"A {} please. My bones ache. Well... I'm only bones.\"",
             "\"I'd like a {}. No money, but I've got all eternity.\"",
@@ -475,6 +649,16 @@ const EN: [Voice; 7] = [
     },
     Voice {
         name: "GLUTTON",
+        haggle_yes: &[
+            "\"You don't ask the price when you're hungry. Gimme!\"",
+            "\"Expensive? As long as it's tasty.\"",
+            "*throws the money and pounces on it*",
+        ],
+        haggle_no: &[
+            "\"For that I could drink a cauldron of soup!\"",
+            "\"My stomach says yes, my wallet says no.\"",
+            "*stomach growls in objection*",
+        ],
         ask: &[
             "\"One {}. Is it edible? Doesn't matter, I'll eat it.\"",
             "\"Give me a {}. Then another. Then all of them.\"",
@@ -509,7 +693,7 @@ mod tests {
             for k in CustomerKind::ALL {
                 for p in Product::ALL {
                     for roll in 0..6 {
-                        for line in [lang.ask(k, p, roll), lang.thanks(k, p, roll), lang.wrong(k, p, roll), lang.walked_out(k, p, roll)] {
+                        for line in [lang.ask(k, p, roll), lang.thanks(k, p, roll), lang.wrong(k, p, roll), lang.walked_out(k, p, roll), lang.haggle(k, true, roll), lang.haggle(k, false, roll)] {
                             assert!(!line.contains("{}"), "{line}");
                             assert!(!line.is_empty());
                         }

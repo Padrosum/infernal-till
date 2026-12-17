@@ -85,6 +85,20 @@ impl CustomerKind {
         }
     }
 
+    /// Pazarlığa yatkınlık: %25 zammı kabul etme olasılığı. Her %25 basamakta
+    /// olasılık bu değerle bir kez daha çarpılır (%50 → t², %100 → t⁴).
+    pub fn haggle_tolerance(self) -> f32 {
+        match self {
+            CustomerKind::RedDemon => 0.6,
+            CustomerKind::EyeBeast => 0.7, // itiraz edecek dili yok
+            CustomerKind::Hooded => 0.5,
+            CustomerKind::Imp => 0.15, // harçlığı sayılı
+            CustomerKind::Accountant => 0.85, // "bütçede var"
+            CustomerKind::Skeleton => 0.4, // parası yok, vakti var
+            CustomerKind::Glutton => 0.8, // açlık pazarlık bilmez
+        }
+    }
+
     /// Bu tipin sevdiği ürün: diğerlerinden biraz daha sık ister ama her şeyi
     /// isteyebilir.
     fn favorite(self) -> Product {
@@ -121,12 +135,40 @@ pub struct DayReport {
     pub quota: u32,
     pub served: u32,
     pub lost: u32,
+    /// Bu günle birlikte toplam ihtar.
+    pub strikes: u32,
 }
 
 impl DayReport {
     pub fn met(&self) -> bool {
         self.earned >= self.quota
     }
+
+    pub fn fired(&self) -> bool {
+        self.strikes >= MAX_STRIKES
+    }
+}
+
+/// Sorulabilecek zamlar (%). R tuşu bunlar arasında döner.
+pub const MARKUPS: [u32; 4] = [0, 25, 50, 100];
+
+/// Bu kadar kota kaçıran dükkâncı kovulur.
+pub const MAX_STRIKES: u32 = 3;
+
+/// Zamlı fiyat.
+pub fn marked_up(price: u32, markup: u32) -> u32 {
+    price * (100 + markup) / 100
+}
+
+/// Zamlı teklifin sonucu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Haggle {
+    /// Ödedi (zamsız teklifte bahşiş de olabilir).
+    Accept(Sale),
+    /// Reddetti, bekliyor ama sabrı azaldı.
+    Refuse,
+    /// Hakarete uğradı, çekip gitti.
+    StormOff,
 }
 
 /// Gün uzunluğu (sn).
@@ -144,7 +186,7 @@ pub struct Shop {
     pub served: u32,
     pub lost: u32,
     pub time_left: f32,
-    /// Kota tutmayan günler; ceza kararı Faz 1'de.
+    /// Kota tutmayan günler; `MAX_STRIKES`'ta kovulursun.
     pub strikes: u32,
     rng: u64,
     last: Option<(CustomerKind, Product)>,
@@ -226,6 +268,39 @@ impl Shop {
         Sale { price, tip }
     }
 
+    /// Doğru ürün, `markup` yüzde zamla teklif edildi. Zamsız teklif hep kabul
+    /// edilir; zamlı teklifi müşteri tipine göre kabul eder, reddeder ya da
+    /// (%100 zamda) çekip gider.
+    pub fn offer(&mut self, order: &Order, left: f32, markup: u32) -> Haggle {
+        if markup == 0 {
+            return Haggle::Accept(self.sell(order, left));
+        }
+        let steps = (markup / 25) as i32;
+        let chance = order.kind.haggle_tolerance().powi(steps);
+        if self.unit() < chance {
+            let price = marked_up(order.wants.price(), markup);
+            self.wallet += price;
+            self.earned += price;
+            self.served += 1;
+            return Haggle::Accept(Sale { price, tip: 0 });
+        }
+        if markup >= 100 && self.unit() < 0.5 {
+            self.lose_customer();
+            Haggle::StormOff
+        } else {
+            Haggle::Refuse
+        }
+    }
+
+    /// 0..1 arası rastgele sayı.
+    fn unit(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    pub fn fired(&self) -> bool {
+        self.strikes >= MAX_STRIKES
+    }
+
     pub fn lose_customer(&mut self) {
         self.lost += 1;
     }
@@ -238,6 +313,9 @@ impl Shop {
         self.time_left -= dt;
         (self.time_left <= 0.0).then(|| {
             self.time_left = 0.0;
+            if self.earned < self.quota() {
+                self.strikes += 1;
+            }
             self.report()
         })
     }
@@ -249,6 +327,7 @@ impl Shop {
             quota: self.quota(),
             served: self.served,
             lost: self.lost,
+            strikes: self.strikes,
         }
     }
 
@@ -257,9 +336,6 @@ impl Shop {
     }
 
     pub fn start_next_day(&mut self) {
-        if !self.report().met() {
-            self.strikes += 1;
-        }
         self.day += 1;
         self.earned = 0;
         self.served = 0;
@@ -335,9 +411,62 @@ mod tests {
         assert!(shop.tick(DAY_LENGTH - 1.0).is_none());
         let report = shop.tick(2.0).expect("gün bitmeli");
         assert!(!report.met());
+        assert_eq!(report.strikes, 1);
+        assert!(!report.fired());
         assert!(shop.tick(1.0).is_none());
         shop.start_next_day();
         assert_eq!((shop.day, shop.strikes, shop.earned), (2, 1, 0));
         assert!(shop.open());
+    }
+
+    #[test]
+    fn fired_after_three_missed_quotas() {
+        let mut shop = Shop::new(5);
+        for day in 1..=3 {
+            let r = shop.tick(DAY_LENGTH + 1.0).expect("gün bitmeli");
+            assert_eq!(r.strikes, day);
+            assert_eq!(r.fired(), day == MAX_STRIKES);
+            shop.start_next_day();
+        }
+        assert!(shop.fired());
+    }
+
+    #[test]
+    fn met_quota_gives_no_strike() {
+        let mut shop = Shop::new(5);
+        shop.earned = shop.quota();
+        let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
+        assert_eq!(r.strikes, 0);
+    }
+
+    #[test]
+    fn haggling_depends_on_kind_and_markup() {
+        let rate = |kind: CustomerKind, markup: u32| {
+            let mut shop = Shop::new(11);
+            let order = Order { kind, wants: Product::CursedSkull, patience: 20.0 };
+            let mut paid = 0;
+            let mut stormed = 0;
+            for _ in 0..2000 {
+                match shop.offer(&order, 1.0, markup) {
+                    Haggle::Accept(sale) => {
+                        assert_eq!(sale.price, marked_up(100, markup));
+                        paid += 1;
+                    }
+                    Haggle::StormOff => stormed += 1,
+                    Haggle::Refuse => {}
+                }
+            }
+            (paid as f32 / 2000.0, stormed)
+        };
+        // zamsız hep satılır
+        assert_eq!(rate(CustomerKind::Imp, 0).0, 1.0);
+        // muhasebeci %25'i çoğunlukla öder, imp nadiren
+        assert!(rate(CustomerKind::Accountant, 25).0 > 0.75);
+        assert!(rate(CustomerKind::Imp, 25).0 < 0.25);
+        // zam büyüdükçe kabul düşer
+        assert!(rate(CustomerKind::RedDemon, 100).0 < rate(CustomerKind::RedDemon, 25).0);
+        // yalnız %100 zam müşteri kaçırır
+        assert_eq!(rate(CustomerKind::RedDemon, 50).1, 0);
+        assert!(rate(CustomerKind::RedDemon, 100).1 > 0);
     }
 }
