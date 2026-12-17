@@ -6,6 +6,7 @@ use bevy::image::{ImageLoaderSettings, ImageSampler};
 use bevy::prelude::*;
 use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
 use bevy::ui::widget::NodeImageMode;
+use bevy::ui::RelativeCursorPosition;
 
 use crate::customer::{Customer, Step};
 use crate::lang::Lang;
@@ -505,7 +506,195 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
             ],
         )],
     ));
+    spawn_wholesale(&mut commands, &ui, &display, &img("card"), &i_soul);
     commands.insert_resource(ui);
+}
+
+/// Gece toptancısı: başlık ve kasa, altı ürün kartı (3×2), altta tuşlar.
+/// Kart: tuş numarası ve stok, büyük ürün simgesi, ad, birim fiyat (akkor).
+/// Parası yetmeyen kart soluk, stoğu biten kartta stok kan renginde.
+fn spawn_wholesale(commands: &mut Commands, ui: &Ui, display: &Handle<Font>, plank: &Handle<Image>, soul: &Handle<Image>) {
+    use crate::lang::WholesaleText as W;
+    let wtext = |t: W, face: &Handle<Font>, px: f32, color: Color| (Text::new(""), font(face, px), TextColor(color), t);
+    let keycap = |label: &str| {
+        (
+            Node {
+                min_width: Val::Px(26.0),
+                min_height: Val::Px(26.0),
+                padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(2.0), Val::Px(6.0)),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            children![bg(&ui.keycap, 6.0), (Text::new(label), font(&ui.bold, 15.0), TextColor(INK))],
+        )
+    };
+    let mut cards = Vec::new();
+    for i in 0..6 {
+        let card = commands
+            .spawn((
+                Node {
+                    width: Val::Px(232.0),
+                    padding: UiRect::all(Val::Px(16.0)),
+                    ..column(6.0)
+                },
+                Card(i),
+                RelativeCursorPosition::default(),
+                Outline::new(Val::Px(2.0), Val::Px(0.0), Color::NONE),
+                children![
+                    bg(plank, 14.0),
+                    (
+                        Node { justify_content: JustifyContent::SpaceBetween, ..row(0.0) },
+                        children![keycap(&(i + 1).to_string()), (Text::new(""), font(&ui.bold, 15.0), TextColor(BONE), CardStock(i))],
+                    ),
+                    (
+                        Node { width: Val::Px(80.0), height: Val::Px(80.0), align_self: AlignSelf::Center, ..default() },
+                        ImageNode::new(ui.items[i].clone()),
+                        CardIcon(i),
+                    ),
+                    (Text::new(""), font(&ui.bold, 18.0), TextColor(BONE), CardName(i)),
+                    (
+                        Node { align_items: AlignItems::Baseline, ..row(8.0) },
+                        children![
+                            (Text::new(""), font(display, 28.0), TextColor(EMBER), CardPrice(i)),
+                            wtext(W::Each, &ui.regular, 14.0, BONE.with_alpha(0.7)),
+                        ],
+                    ),
+                ],
+            ))
+            .id();
+        cards.push(card);
+    }
+    let grid = commands
+        .spawn(Node { width: Val::Px(728.0), flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(16.0), row_gap: Val::Px(16.0), ..row(16.0) })
+        .add_children(&cards)
+        .id();
+    let header = commands
+        .spawn((
+            Node { width: Val::Px(728.0), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::End, ..row(0.0) },
+            children![
+                (column(0.0), children![wtext(W::Kicker, &ui.bold, 14.0, BONE.with_alpha(0.7)), wtext(W::Title, display, 42.0, BONE)]),
+                (
+                    Node { padding: UiRect::axes(Val::Px(18.0), Val::Px(10.0)), ..row(10.0) },
+                    children![
+                        bg(plank, 14.0),
+                        icon(soul, 40.0),
+                        (column(0.0), children![wtext(W::Till, &ui.bold, 13.0, BONE.with_alpha(0.7)), (Text::new(""), font(display, 30.0), TextColor(EMBER), Till)]),
+                    ],
+                ),
+            ],
+        ))
+        .id();
+    let verb = |t: W| (wtext(t, &ui.regular, 16.0, BONE), shadow());
+    let footer = commands
+        .spawn((
+            Node { margin: UiRect::top(Val::Px(6.0)), ..row(26.0) },
+            children![
+                (row(8.0), children![keycap("1-6"), verb(W::BuyOne)]),
+                (row(8.0), children![keycap("Shift"), verb(W::BuyFive)]),
+                (row(8.0), children![verb(W::Click)]),
+                (row(8.0), children![keycap("Enter"), verb(W::Open)]),
+            ],
+        ))
+        .id();
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: Val::Px(20.0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.01, 0.0, 0.86)),
+            Visibility::Hidden,
+            WholesaleBox,
+        ))
+        .add_children(&[header, grid, footer]);
+}
+
+#[derive(Component)]
+pub struct WholesaleBox;
+/// Toptancı kartı; ürün `Product::ALL[i]`.
+#[derive(Component)]
+pub struct Card(pub usize);
+#[derive(Component)]
+pub struct CardStock(usize);
+#[derive(Component)]
+pub struct CardPrice(usize);
+#[derive(Component)]
+pub struct CardName(usize);
+#[derive(Component)]
+pub struct CardIcon(usize);
+#[derive(Component)]
+pub struct Till;
+
+/// Toptancı ekranının görünürlüğü ve kartları.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+pub fn wholesale_view(
+    lang: Res<Lang>,
+    shop: Res<ShopRes>,
+    day_over: Res<DayOver>,
+    wholesale: Res<crate::Wholesale>,
+    screen: Res<crate::menu::Screen>,
+    mut root: Single<&mut Visibility, With<WholesaleBox>>,
+    mut texts: ParamSet<(
+        Query<(&crate::lang::WholesaleText, &mut Text)>,
+        Query<(&CardStock, &mut Text, &mut TextColor)>,
+        Query<(&CardPrice, &mut Text, &mut TextColor)>,
+        Query<(&CardName, &mut Text)>,
+        Single<&mut Text, With<Till>>,
+    )>,
+    mut icons: Query<(&CardIcon, &mut ImageNode)>,
+    mut cards: Query<(&Card, &RelativeCursorPosition, &mut Outline)>,
+) {
+    let on = *screen == crate::menu::Screen::Playing && day_over.0.is_some() && wholesale.0;
+    show(&mut root, on);
+    if !on {
+        return;
+    }
+    let s = &shop.0;
+    let lang = *lang;
+    let set = |t: &mut Text, want: String| {
+        if t.0 != want {
+            t.0 = want;
+        }
+    };
+    for (w, mut t) in &mut texts.p0() {
+        set(&mut t, lang.wholesale_text(*w).to_string());
+    }
+    let product = |i: usize| crate::rules::Product::ALL[i];
+    let afford = |i: usize| s.wallet >= product(i).wholesale();
+    for (c, mut t, mut color) in &mut texts.p1() {
+        let n = s.stock[c.0];
+        color.0 = if n == 0 { BLOOD } else { BONE.with_alpha(0.8) };
+        set(&mut t, lang.stock(n));
+    }
+    for (c, mut t, mut color) in &mut texts.p2() {
+        // parası yetmeyen fiyat sönük; renk tek başına taşımasın diye simge de soluk
+        color.0 = if afford(c.0) { EMBER } else { EMBER.with_alpha(0.35) };
+        set(&mut t, product(c.0).wholesale().to_string());
+    }
+    for (c, mut t) in &mut texts.p3() {
+        set(&mut t, lang.product(product(c.0)).to_string());
+    }
+    set(&mut texts.p4(), s.wallet.to_string());
+    for (c, mut img) in &mut icons {
+        let want = if afford(c.0) { Color::WHITE } else { Color::srgba(1.0, 1.0, 1.0, 0.35) };
+        if img.color != want {
+            img.color = want;
+        }
+    }
+    for (c, cursor, mut outline) in &mut cards {
+        // odak çerçevesi kemik: akkor yalnız paraya ayrılmış
+        let want = if cursor.cursor_over() && afford(c.0) { BONE } else { Color::NONE };
+        if outline.color != want {
+            outline.color = want;
+        }
+    }
 }
 
 /// Arayüz 1280×720 için ölçüldü; başka pencere boyutunda orantılı büyür/küçülür.
@@ -715,9 +904,8 @@ pub fn update(
             // sayfanın ilk satırı başlık (tek odak), gerisi defter gövdesi
             Field::ReportTitle | Field::Report => {
                 let page = match day_over.0 {
-                    Some(_) if wholesale.0 => lang.wholesale(s),
-                    Some(r) => lang.day_over(&r),
-                    None => String::new(),
+                    Some(r) if !wholesale.0 => lang.day_over(&r),
+                    _ => String::new(),
                 };
                 let (head, body) = page.split_once('\n').unwrap_or((page.as_str(), ""));
                 if *field == Field::ReportTitle {
@@ -736,7 +924,7 @@ pub fn update(
     let open = day_over.0.is_none();
     let frac = waiting.map(|c| (c.left / c.order.patience).clamp(0.0, 1.0));
     show(&mut boxes.p0(), open && !speech.line.is_empty());
-    show(&mut boxes.p1(), playing && !open);
+    show(&mut boxes.p1(), playing && !open && !wholesale.0);
     show(&mut boxes.p2(), playing && open && holding.product.is_some());
     show(&mut boxes.p3(), frac.is_some());
     show(&mut boxes.p4(), frac.is_some_and(|f| f < 0.3));
@@ -755,8 +943,9 @@ pub fn update(
     }
     show(&mut boxes.p5(), kind.is_some());
     // rapor ve eldeki ürün kendi koşuluyla; geri kalan kökler menüde gizli
+    // gün sonu sayfaları kendi başlığını taşır; sayaç levhaları çekilir
     for mut v in &mut boxes.p6() {
-        show(&mut v, playing);
+        show(&mut v, playing && open);
     }
     for (slot, mut img) in &mut images.p2() {
         // dolu yuva kemik, boş yuva kararmış; renk tek kanal değil, yuva sayısı da okunur

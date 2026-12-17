@@ -224,6 +224,7 @@ fn main() {
                     thief::run,
                     story::tell,
                     clock,
+                    player::report_cursor,
                     fade_texts,
                 )
                     .chain()
@@ -233,6 +234,7 @@ fn main() {
                     menu::new_game,
                     menu::show,
                     hud::update,
+                    hud::wholesale_view,
                     hud::hints,
                     hud::captions,
                     hud::scale,
@@ -279,6 +281,7 @@ fn shot_shop(seed: u64) -> Shop {
 }
 
 /// Dükkân saati; gün bitince rapor açılır, Enter yeni günü başlatır.
+#[allow(clippy::too_many_arguments)]
 fn clock(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -287,6 +290,8 @@ fn clock(
     mut wholesale: ResMut<Wholesale>,
     mut sfx: ResMut<sound::Sfx>,
     story: Res<story::Story>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    cards: Query<(&hud::Card, &bevy::ui::RelativeCursorPosition)>,
 ) {
     if over.0.is_some() {
         let enter = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter);
@@ -301,8 +306,13 @@ fn clock(
                 KeyCode::Digit6,
             ];
             let many = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+            // fare: karta tık bir tane, Shift ile beşli
+            let clicked = mouse
+                .just_pressed(MouseButton::Left)
+                .then(|| cards.iter().find(|(_, r)| r.cursor_over()).map(|(c, _)| c.0))
+                .flatten();
             for (i, key) in DIGITS.into_iter().enumerate() {
-                if keys.just_pressed(key) {
+                if keys.just_pressed(key) || clicked == Some(i) {
                     let ok = shop.0.buy(Product::ALL[i], if many { 5 } else { 1 });
                     sfx.play(
                         if ok {

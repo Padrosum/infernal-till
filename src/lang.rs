@@ -1,7 +1,7 @@
 //! Arayüz metinleri. Türkçe varsayılan; `INFERNAL_LANG=en` İngilizce.
 //! Metinler koda dağılmasın diye hepsi burada.
 
-use bevy::prelude::Resource;
+use bevy::prelude::{Component, Resource};
 
 use crate::rules::{CustomerKind, Product};
 
@@ -18,6 +18,19 @@ struct Voice {
     /// Sahte küresi yakalandı / gerçek küresi reddedildi.
     caught: &'static [&'static str],
     offended: &'static [&'static str],
+}
+
+/// Gece toptancısı ekranındaki sabit yazılar.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WholesaleText {
+    Kicker,
+    Title,
+    Till,
+    Each,
+    BuyOne,
+    BuyFive,
+    Click,
+    Open,
 }
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
@@ -175,23 +188,37 @@ impl Lang {
     }
 
     /// Gece toptancı ekranı.
-    pub fn wholesale(self, shop: &crate::rules::Shop) -> String {
-        let mut out = match self {
-            Lang::Tr => format!("MAMMON TOPTAN · GECE STOKU\n\nKasa: {} ruh\n\n", shop.wallet),
-            Lang::En => format!("MAMMON WHOLESALE · NIGHT STOCK\n\nTill: {} souls\n\n", shop.wallet),
-        };
-        for (i, p) in Product::ALL.into_iter().enumerate() {
-            let stock = shop.stock[i];
-            out += &match self {
-                Lang::Tr => format!("[{}] {}   stok {stock}   tanesi {} ruh\n", i + 1, self.product(p), p.wholesale()),
-                Lang::En => format!("[{}] {}   {stock} in stock   {} souls each\n", i + 1, self.product(p), p.wholesale()),
-            };
+    /// Gece toptancısı ekranının sabit yazıları.
+    pub fn wholesale_text(self, t: WholesaleText) -> &'static str {
+        use WholesaleText as W;
+        match (self, t) {
+            (Lang::Tr, W::Kicker) => "GECE STOKU",
+            (Lang::En, W::Kicker) => "NIGHT STOCK",
+            (Lang::Tr, W::Title) => "Mammon Toptan",
+            (Lang::En, W::Title) => "Mammon Wholesale",
+            (Lang::Tr, W::Till) => "KASA",
+            (Lang::En, W::Till) => "TILL",
+            (Lang::Tr, W::Each) => "ruh / tane",
+            (Lang::En, W::Each) => "souls each",
+            (Lang::Tr, W::BuyOne) => "Bir tane al",
+            (Lang::En, W::BuyOne) => "Buy one",
+            (Lang::Tr, W::BuyFive) => "Beşli al",
+            (Lang::En, W::BuyFive) => "Buy five",
+            (Lang::Tr, W::Click) => "Tıkla: bir tane",
+            (Lang::En, W::Click) => "Click: buy one",
+            (Lang::Tr, W::Open) => "Dükkânı aç",
+            (Lang::En, W::Open) => "Open shop",
         }
-        out += match self {
-            Lang::Tr => "\n[1-6] Bir tane al   [Shift] Beşli al   [Enter] Dükkânı aç",
-            Lang::En => "\n[1-6] Buy one   [Shift] Buy five   [Enter] Open shop",
-        };
-        out
+    }
+
+    /// Kartta stok: "stok 3" ya da "tükendi".
+    pub fn stock(self, n: u32) -> String {
+        match (self, n) {
+            (Lang::Tr, 0) => "tükendi".into(),
+            (Lang::En, 0) => "sold out".into(),
+            (Lang::Tr, n) => format!("stok {n}"),
+            (Lang::En, n) => format!("{n} in stock"),
+        }
     }
 
     /// Nişangâh müşterideyken: istenen ürünün teklif edilen fiyatı.

@@ -37,7 +37,8 @@ malzeme), böylece "logo değişse de bu arayüz bu oyunun" olur:
 | Köşe sayaçları (gün, kota, ruh, kapanış) | Kömürleşmiş tahta levha, köşelerde demir perçin | Tezgâh ve kulübe aynı tahtadan; sayaçlar dükkâna çakılmış gibi |
 | Konuşma | Yanık kenarlı parşömen fiş, solda demir çerçeveli müşteri portresi | Müşteri sipariş fişi bırakır; portre kimin konuştuğunu adı okumadan söyler |
 | Sabır göstergesi | Fitil: koyu ip, ucunda akkor | Sabır yanıp biten bir şeydir; azaldıkça kana döner ve yanına kum saati çıkar (renk tek kanal olmasın) |
-| Gün sonu raporu, toptancı | Büyük parşömen defter sayfası, üstte mühür | Hesap defteri; Mammon'un faturası |
+| Gün sonu raporu | Büyük parşömen defter sayfası | Hesap defteri |
+| Gece toptancısı | Başlık ve kasa, altı derzsiz kömür tahta kart (3×2): tuş numarası, stok, büyük ürün simgesi, ad, akkor birim fiyat | Mammon'un tezgâhı; satın alma bir bakışta okunur, metin yığını değil. Parası yetmeyen kart soluk, biten stok kan renginde, fare odağı kemik çerçeve |
 | Tuş ipuçları | Kemik renkli tuş başlığı + kısa fiil | Ne yapılacağını söyler, süslemez |
 
 ## Renk

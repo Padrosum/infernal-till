@@ -298,6 +298,7 @@ pub fn input(
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     shot: Res<crate::Shot>,
     mut reset: MessageWriter<NewGame>,
+    day_over: Res<crate::DayOver>,
 ) {
     if shot.active() {
         return;
@@ -317,7 +318,7 @@ pub fn input(
         Screen::Prologue(i) => {
             if esc || ((next || mouse.just_pressed(MouseButton::Left)) && i + 1 >= PROLOGUE.len()) {
                 *screen = Screen::Playing;
-                set_cursor(&mut cursor, true);
+                set_cursor(&mut cursor, day_over.0.is_none());
             } else if next || mouse.just_pressed(MouseButton::Left) {
                 *screen = Screen::Prologue(i + 1);
                 sfx.play(Cue::Tick, 0.4, 0.7);
@@ -364,13 +365,13 @@ pub fn input(
             }
             if esc && started.0 {
                 *screen = Screen::Playing;
-                set_cursor(&mut cursor, true);
+                set_cursor(&mut cursor, day_over.0.is_none());
                 return;
             }
             match chosen {
                 Some(Item::Continue) => {
                     *screen = Screen::Playing;
-                    set_cursor(&mut cursor, true);
+                    set_cursor(&mut cursor, day_over.0.is_none());
                 }
                 Some(Item::NewGame) => {
                     if started.0 {
@@ -541,6 +542,7 @@ mod tests {
             .insert_resource(Sfx::silent())
             .insert_resource(crate::Shot { path: None, stage: 0 })
             .add_message::<NewGame>()
+            .init_resource::<crate::DayOver>()
             .add_systems(Update, input);
         app.world_mut().spawn((CursorOptions::default(), PrimaryWindow));
         app

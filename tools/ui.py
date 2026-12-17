@@ -76,7 +76,7 @@ def portrait(kind, size=128):
     return img
 
 
-def plank(w=96, h=64, border=14):
+def plank(w=96, h=64, border=14, seams=True):
     """Kömürleşmiş tahta levha, köşelerde demir perçin; 9 dilim için kenar `border`."""
     grain = noise(w, h * 4, 7, 6).resize((w, h))
     streak = noise(w * 8, h, 11, 3).resize((w, h))
@@ -88,7 +88,7 @@ def plank(w=96, h=64, border=14):
             r = 30 + v * 34
             px[x, y] = (int(r), int(r * 0.62), int(r * 0.45), 255)
     d = ImageDraw.Draw(img)
-    for y in (h // 3, 2 * h // 3):  # tahta ekleri
+    for y in ((h // 3, 2 * h // 3) if seams else ()):  # tahta ekleri
         d.line((0, y, w, y), fill=(12, 7, 5, 255))
         d.line((0, y + 1, w, y + 1), fill=(58, 36, 24, 255))
     d.rectangle((0, 0, w - 1, h - 1), outline=(8, 5, 4, 255))
@@ -165,6 +165,8 @@ def main():
     for k in ["red_demon", "eye_beast", "hooded", "imp", "accountant", "skeleton", "glutton"]:
         portrait(k).save(os.path.join(OUT, f"portrait_{k}.png"))
     plank().save(os.path.join(OUT, "plank.png"))
+    # toptancı kartı: derzsiz, içerik kalabalığa karışmasın
+    plank(seams=False).save(os.path.join(OUT, "card.png"))
     parchment().save(os.path.join(OUT, "parchment.png"))
     parchment(256, 256, seed=9).save(os.path.join(OUT, "ledger.png"))
     fuse().save(os.path.join(OUT, "fuse.png"))

@@ -122,6 +122,7 @@ pub fn grab_cursor(
     mouse: Res<ButtonInput<MouseButton>>,
     mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
     shot: Res<crate::Shot>,
+    day_over: Res<crate::DayOver>,
 ) {
     if shot.active() {
         return;
@@ -129,9 +130,27 @@ pub fn grab_cursor(
     let Ok(mut cursor) = cursor.single_mut() else {
         return;
     };
-    if mouse.just_pressed(MouseButton::Left) && cursor.grab_mode == CursorGrabMode::None {
+    if mouse.just_pressed(MouseButton::Left) && cursor.grab_mode == CursorGrabMode::None && day_over.0.is_none() {
         cursor.grab_mode = CursorGrabMode::Locked;
         cursor.visible = false;
+    }
+}
+
+/// Gün sonu ve toptancıda imleç serbest (kartlara tıklanır); dükkân açılınca kilitlenir.
+pub fn report_cursor(
+    day_over: Res<crate::DayOver>,
+    mut cursor: Query<&mut CursorOptions, With<PrimaryWindow>>,
+    shot: Res<crate::Shot>,
+    mut was_over: Local<bool>,
+) {
+    let over = day_over.0.is_some();
+    if shot.active() || over == *was_over {
+        return;
+    }
+    *was_over = over;
+    if let Ok(mut c) = cursor.single_mut() {
+        c.grab_mode = if over { CursorGrabMode::None } else { CursorGrabMode::Locked };
+        c.visible = over;
     }
 }
 
