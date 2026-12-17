@@ -36,7 +36,7 @@ pub struct Sfx {
     tick: Handle<AudioSource>,
     day_end: Handle<AudioSource>,
     /// [tip][ask, happy, angry]
-    voices: [[Handle<AudioSource>; 3]; 3],
+    voices: [[Handle<AudioSource>; 3]; 7],
     turn: usize,
 }
 
@@ -50,7 +50,7 @@ impl Sfx {
 
     fn handle(&mut self, cue: Cue) -> Handle<AudioSource> {
         self.turn = self.turn.wrapping_add(1);
-        let kind = |k: CustomerKind| CustomerKind::ALL.iter().position(|x| *x == k).unwrap_or(0);
+        let kind = |k: CustomerKind| k.index();
         match cue {
             Cue::Step => self.steps[self.turn % self.steps.len()].clone(),
             Cue::CustomerStep => self.customer_steps[self.turn % self.customer_steps.len()].clone(),
@@ -82,7 +82,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, shot: Res<crate::
         wrong: load("wrong"),
         tick: load("tick"),
         day_end: load("day_end"),
-        voices: [voice("red"), voice("eye"), voice("hood")],
+        voices: [voice("red"), voice("eye"), voice("hood"), voice("imp"), voice("acct"), voice("skel"), voice("glut")],
         turn: 0,
     };
     if !muted {

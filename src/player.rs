@@ -18,7 +18,7 @@ const PITCH_MAX: f32 = 0.7;
 const WALK_SPEED: f32 = 2.0;
 /// Kulübenin içi (göz noktası için): tezgâha 0.25 m'den fazla yaklaşılmaz.
 const ROOM_MIN: Vec2 = Vec2::new(-1.42, -0.08);
-const ROOM_MAX: Vec2 = Vec2::new(1.42, 1.05);
+const ROOM_MAX: Vec2 = Vec2::new(1.42, 0.72);
 /// Nişan menzilleri: raf elle, müşteri uzatarak.
 const REACH_BIN: f32 = 2.0;
 const REACH_CUSTOMER: f32 = 3.8;
@@ -232,6 +232,9 @@ pub fn interact(
                         Product::SoulJar => 1.0,
                         Product::LavaPotion => 1.25,
                         Product::CursedSkull => 0.7,
+                        Product::BrimstoneMatches => 1.5,
+                        Product::CurseScroll => 0.85,
+                        Product::DevilPepper => 1.15,
                     };
                     sfx.play(Cue::Pickup, 0.7, pitch);
                 }
@@ -245,14 +248,16 @@ pub fn interact(
                 let order = c.order;
                 let sale = shop.0.sell(&order, c.left);
                 c.step = Step::Leaving;
-                speech.say(lang.customer(order.kind), lang.thanks(order.kind).to_string(), 3.0);
+                let line = lang.thanks(order.kind, order.wants, shop.0.roll(8));
+                speech.say(lang.customer(order.kind), line, 3.5);
                 popup.show(lang.sold(sale.price, sale.tip));
                 drop_held(&mut commands, &mut holding);
                 sfx.play(Cue::Sale, 0.8, 1.0);
                 sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
             } else {
                 c.left = (c.left - 4.0).max(0.5);
-                speech.say(lang.customer(c.order.kind), lang.wrong(c.order.kind).to_string(), 2.5);
+                let line = lang.wrong(c.order.kind, c.order.wants, shop.0.roll(8));
+                speech.say(lang.customer(c.order.kind), line, 3.0);
                 sfx.play(Cue::Wrong, 0.6, 1.0);
                 sfx.play(Cue::Angry(c.order.kind), 0.8, 1.0);
             }

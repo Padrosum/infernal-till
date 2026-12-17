@@ -73,6 +73,13 @@ impl Shot {
     pub fn active(&self) -> bool {
         self.path.is_some()
     }
+
+    /// Çekimde gelecek müşteri: `INFERNAL_SHOT_KIND=0..6` (`CustomerKind::ALL` sırası).
+    pub fn forced_kind(&self) -> Option<rules::CustomerKind> {
+        self.path.as_ref()?;
+        let i = std::env::var("INFERNAL_SHOT_KIND").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+        rules::CustomerKind::ALL.get(i).copied()
+    }
 }
 
 fn main() {
@@ -135,7 +142,8 @@ fn main() {
             )
                 .chain(),
         )
-        .add_systems(Update, (world::animate, customer::find_heads, customer::animate, player::bob_held, shot_capture))
+        .add_systems(Update, (world::animate,
+                world::no_view_shadows, customer::find_heads, customer::animate, player::bob_held, shot_capture))
         .run();
 }
 
@@ -192,8 +200,9 @@ fn autopilot(
     if time.elapsed_secs() < 0.5 {
         queue.wait = queue.wait.min(0.2);
     }
-    look.yaw = 0.0;
-    look.pitch = -0.1;
+    // `INFERNAL_SHOT_YAW=3.14` arkaya (duvar rafına) bakar
+    look.yaw = std::env::var("INFERNAL_SHOT_YAW").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    look.pitch = if look.yaw.abs() > 1.0 { -0.3 } else { -0.1 };
     if holding.product.is_none()
         && time.elapsed_secs() > 1.0
         && let Ok(cam) = camera.single()

@@ -235,14 +235,16 @@ def growl(seconds, pitch, rng, rough=0.5, glide=0.0, vib=5.0, formants=(500, 120
     return [v * e for v, e in zip(out, env)]
 
 
-def syllables(count, pitch, rng, **kw):
-    """Anlaşılmaz konuşma: birkaç hece, perde ve biçimleyiciler hecede değişir."""
+def syllables(count, pitch, rng, formants=None, **kw):
+    """Anlaşılmaz konuşma: birkaç hece, perde ve biçimleyiciler hecede değişir.
+    `formants` verilirse heceler o iki rezonansın çevresinde dolaşır (ses rengi)."""
     out = blank(count * 0.2 + 0.3)
     at = 0.0
+    c1, c2 = formants or (550, 1300)
     for _ in range(count):
         length = rng.uniform(0.12, 0.24)
-        f1 = rng.uniform(380, 720)
-        f2 = rng.uniform(900, 1700)
+        f1 = c1 * rng.uniform(0.75, 1.3)
+        f2 = c2 * rng.uniform(0.7, 1.3)
         add(out, at, growl(length, pitch * rng.uniform(0.85, 1.2), rng, formants=(f1, f2), **kw))
         at += length + rng.uniform(0.02, 0.06)
     return out[: int(RATE * (at + 0.15))]
@@ -282,6 +284,29 @@ def whisper(seconds, rng, words=3):
     return out
 
 
+def rattle(seconds, rng, clicks=18):
+    """Kemik takırtısı: sık, kuru tıkırtılar."""
+    out = blank(seconds)
+    for _ in range(clicks):
+        f = rng.uniform(1800, 3200)
+        add(out, rng.uniform(0, seconds - 0.05), ring(((f, 1.0), (f * 1.6, 0.4)), 0.05, 90, rng, hit=0.6), rng.uniform(0.2, 0.5))
+    return out
+
+
+def hollow(count, pitch, rng):
+    """İskeletin boş, rüzgârlı sesi + takırtı."""
+    out = syllables(count, pitch, rng, rough=0.2, vib=3)
+    air = lowpass(highpass(noise(len(out), rng), 0.2), 0.4)
+    out = [v * 0.6 + a * 0.5 * min(1.0, abs(v) * 4) for v, a in zip(out, air)]
+    add(out, 0.0, rattle(len(out) / RATE, rng, clicks=10), 0.5)
+    return out
+
+
+def burp(seconds, rng):
+    """Uzun, titrek, alçak geğirme."""
+    return growl(seconds, 48, rng, rough=1.2, glide=-0.4, vib=18, formants=(220, 520))
+
+
 def voices():
     rng = random.Random(21)
     yield "red_ask.wav", syllables(5, 95, rng, rough=0.5)
@@ -293,6 +318,19 @@ def voices():
     yield "hood_ask.wav", whisper(1.0, rng, words=2)
     yield "hood_happy.wav", whisper(0.6, rng, words=1)
     yield "hood_angry.wav", whisper(1.2, rng, words=3)
+    yield "imp_ask.wav", syllables(6, 260, rng, rough=0.2, vib=9)
+    yield "imp_happy.wav", syllables(4, 330, rng, rough=0.1, glide=0.5, vib=12)  # kıkırdama
+    yield "imp_angry.wav", syllables(5, 230, rng, rough=0.6, glide=0.3)
+    yield "acct_ask.wav", syllables(6, 135, rng, rough=0.05, vib=1.5, formants=(700, 2100))
+    yield "acct_happy.wav", syllables(3, 140, rng, rough=0.05, vib=1.5, formants=(650, 1900))
+    yield "acct_angry.wav", syllables(5, 125, rng, rough=0.15, glide=-0.15, vib=1.5, formants=(750, 2200))
+    yield "skel_ask.wav", hollow(4, 120, rng)
+    yield "skel_happy.wav", rattle(0.6, rng, clicks=24)
+    yield "skel_angry.wav", hollow(3, 100, rng)
+    glut_ask = syllables(4, 70, rng, rough=0.7, formants=(300, 800))
+    yield "glut_ask.wav", glut_ask
+    yield "glut_happy.wav", burp(1.1, rng)
+    yield "glut_angry.wav", syllables(4, 60, rng, rough=1.1, glide=-0.3, formants=(280, 700))
 
 
 def main():

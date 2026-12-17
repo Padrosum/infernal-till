@@ -6,10 +6,25 @@ pub enum Product {
     SoulJar,
     LavaPotion,
     CursedSkull,
+    /// Arka raf
+    BrimstoneMatches,
+    CurseScroll,
+    DevilPepper,
 }
 
 impl Product {
-    pub const ALL: [Product; 3] = [Product::SoulJar, Product::LavaPotion, Product::CursedSkull];
+    pub const ALL: [Product; 6] = [
+        Product::SoulJar,
+        Product::LavaPotion,
+        Product::CursedSkull,
+        Product::BrimstoneMatches,
+        Product::CurseScroll,
+        Product::DevilPepper,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|p| *p == self).unwrap_or(0)
+    }
 
     /// Etiket fiyatı (ruh).
     pub fn price(self) -> u32 {
@@ -17,38 +32,70 @@ impl Product {
             Product::SoulJar => 50,
             Product::LavaPotion => 20,
             Product::CursedSkull => 100,
+            Product::BrimstoneMatches => 15,
+            Product::CurseScroll => 70,
+            Product::DevilPepper => 35,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CustomerKind {
-    /// Acelesi var, sabrı kısa, hızlı öder.
+    /// Asker iblis: acelesi var, sabrı kısa.
     RedDemon,
     /// Konuşamaz, işaret eder; sabırlı.
     EyeBeast,
-    /// Kukuletalı; az konuşur, pahalı şey ister.
+    /// Kukuletalı; az konuşur.
     Hooded,
+    /// Küçük, hiperaktif, kanatlarıyla havada durur; en sabırsızı.
+    Imp,
+    /// Takım elbiseli muhasebeci iblis: form, damga, prosedür.
+    Accountant,
+    /// Lanetli iskelet: sonsuz vakti var.
+    Skeleton,
+    /// Obur: her şeyi yer.
+    Glutton,
 }
 
 impl CustomerKind {
-    pub const ALL: [CustomerKind; 3] = [CustomerKind::RedDemon, CustomerKind::EyeBeast, CustomerKind::Hooded];
+    pub const ALL: [CustomerKind; 7] = [
+        CustomerKind::RedDemon,
+        CustomerKind::EyeBeast,
+        CustomerKind::Hooded,
+        CustomerKind::Imp,
+        CustomerKind::Accountant,
+        CustomerKind::Skeleton,
+        CustomerKind::Glutton,
+    ];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|k| *k == self).unwrap_or(0)
+    }
 
     /// Tezgâhta bekleme süresi (sn).
     pub fn patience(self) -> f32 {
         match self {
             CustomerKind::RedDemon => 16.0,
-            CustomerKind::EyeBeast => 30.0,
+            CustomerKind::EyeBeast => 28.0,
             CustomerKind::Hooded => 24.0,
+            CustomerKind::Imp => 12.0,
+            CustomerKind::Accountant => 26.0,
+            CustomerKind::Skeleton => 34.0,
+            CustomerKind::Glutton => 20.0,
         }
     }
 
-    /// Bu tipin istek ağırlıkları: (ruh kavanozu, lav iksiri, lanetli kafatası).
-    fn wants(self) -> [u32; 3] {
+    /// Bu tipin sevdiği ürün: diğerlerinden biraz daha sık ister ama her şeyi
+    /// isteyebilir.
+    fn favorite(self) -> Product {
         match self {
-            CustomerKind::RedDemon => [6, 3, 1],
-            CustomerKind::EyeBeast => [1, 4, 5],
-            CustomerKind::Hooded => [5, 0, 5],
+            CustomerKind::RedDemon => Product::SoulJar,
+            CustomerKind::EyeBeast => Product::CursedSkull,
+            CustomerKind::Hooded => Product::CurseScroll,
+            CustomerKind::Imp => Product::BrimstoneMatches,
+            CustomerKind::Accountant => Product::CurseScroll,
+            CustomerKind::Skeleton => Product::LavaPotion,
+            CustomerKind::Glutton => Product::DevilPepper,
         }
     }
 }
@@ -100,6 +147,7 @@ pub struct Shop {
     /// Kota tutmayan günler; ceza kararı Faz 1'de.
     pub strikes: u32,
     rng: u64,
+    last: Option<(CustomerKind, Product)>,
 }
 
 impl Shop {
@@ -112,7 +160,8 @@ impl Shop {
             lost: 0,
             time_left: DAY_LENGTH,
             strikes: 0,
-            rng: seed | 1,
+            rng: splitmix(seed) | 1,
+            last: None,
         }
     }
 
@@ -142,10 +191,24 @@ impl Shop {
         weights.len() - 1
     }
 
+    /// Rastgele müşteri ve istek. Arka arkaya aynı tip ya da aynı ürün gelmez.
     pub fn next_order(&mut self) -> Order {
-        let kind = CustomerKind::ALL[self.pick(&[5, 3, 2])];
-        let wants = Product::ALL[self.pick(&kind.wants())];
+        let (last_kind, last_product) = self.last.map_or((None, None), |(k, p)| (Some(k), Some(p)));
+        let kinds: Vec<u32> = CustomerKind::ALL.iter().map(|k| if Some(*k) == last_kind { 0 } else { 1 }).collect();
+        let kind = CustomerKind::ALL[self.pick(&kinds)];
+        let fav = kind.favorite();
+        let weights: Vec<u32> = Product::ALL
+            .iter()
+            .map(|p| if Some(*p) == last_product { 0 } else if *p == fav { 4 } else { 3 })
+            .collect();
+        let wants = Product::ALL[self.pick(&weights)];
+        self.last = Some((kind, wants));
         Order { kind, wants, patience: kind.patience() }
+    }
+
+    /// 0..n arası rastgele sayı (replik seçimi gibi işler için).
+    pub fn roll(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
     }
 
     /// Bir sonraki müşteriye kadar bekleme (sn), 2–6 arası.
@@ -205,6 +268,14 @@ impl Shop {
     }
 }
 
+/// Tohumu karıştırır: yakın saat değerleri bile farklı diziler versin.
+fn splitmix(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,13 +287,36 @@ mod tests {
     }
 
     #[test]
-    fn orders_follow_weights() {
-        let mut shop = Shop::new(7);
-        for _ in 0..500 {
-            let o = shop.next_order();
-            // Kukuletalı asla lav iksiri istemez.
-            assert!(!(o.kind == CustomerKind::Hooded && o.wants == Product::LavaPotion));
+    fn orders_vary_and_never_repeat() {
+        for seed in [1, 7, 1_765_983_000_000_000_000] {
+            let mut shop = Shop::new(seed);
+            let mut kinds = std::collections::HashSet::new();
+            let mut products = std::collections::HashSet::new();
+            let mut prev: Option<Order> = None;
+            for _ in 0..80 {
+                let o = shop.next_order();
+                if let Some(p) = prev {
+                    assert_ne!(p.kind, o.kind, "aynı tip arka arkaya geldi");
+                    assert_ne!(p.wants, o.wants, "aynı ürün arka arkaya istendi");
+                }
+                kinds.insert(o.kind);
+                products.insert(o.wants);
+                prev = Some(o);
+            }
+            assert_eq!(kinds.len(), CustomerKind::ALL.len());
+            assert_eq!(products.len(), Product::ALL.len());
         }
+    }
+
+    #[test]
+    fn every_kind_asks_for_everything() {
+        let mut shop = Shop::new(99);
+        let mut pairs = std::collections::HashSet::new();
+        for _ in 0..4000 {
+            let o = shop.next_order();
+            pairs.insert((o.kind, o.wants));
+        }
+        assert_eq!(pairs.len(), CustomerKind::ALL.len() * Product::ALL.len());
     }
 
     #[test]

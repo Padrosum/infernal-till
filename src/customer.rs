@@ -37,6 +37,10 @@ impl Customer {
             CustomerKind::RedDemon => (Vec3::Y * 1.5, 0.65),
             CustomerKind::EyeBeast => (Vec3::Y * 1.0, 0.65),
             CustomerKind::Hooded => (Vec3::Y * 1.4, 0.5),
+            CustomerKind::Imp => (Vec3::Y * 1.45, 0.45),
+            CustomerKind::Accountant => (Vec3::Y * 1.45, 0.5),
+            CustomerKind::Skeleton => (Vec3::Y * 1.4, 0.45),
+            CustomerKind::Glutton => (Vec3::Y * 1.3, 0.75),
         }
     }
 }
@@ -114,9 +118,9 @@ pub fn flow(
         queue.wait -= dt;
         if queue.wait <= 0.0 {
             let mut order = shop.0.next_order();
-            if shot.active() {
-                // çekimde referans görseldeki gibi kızıl iblis ruh kavanozu ister
-                order = Order { kind: CustomerKind::RedDemon, wants: crate::rules::Product::SoulJar, patience: 16.0 };
+            if let Some(kind) = shot.forced_kind() {
+                // çekimde istenen tip (varsayılan: referans görseldeki kızıl iblis)
+                order = Order { kind, wants: crate::rules::Product::SoulJar, patience: kind.patience() };
             }
             spawn_customer(&mut commands, &kit, order, time.elapsed_secs());
             queue.wait = shop.0.next_gap();
@@ -131,9 +135,11 @@ pub fn flow(
                 c.stride -= 0.8;
                 let near = 1.0 / (1.0 + (t.translation - ear).length() * 0.35);
                 let weight = match c.order.kind {
-                    CustomerKind::RedDemon => 1.0,
+                    CustomerKind::RedDemon | CustomerKind::Accountant => 1.0,
                     CustomerKind::EyeBeast => 1.25,
-                    CustomerKind::Hooded => 0.0,
+                    CustomerKind::Glutton => 1.5,
+                    CustomerKind::Skeleton => 0.7,
+                    CustomerKind::Hooded | CustomerKind::Imp => 0.0, // süzülür / uçar
                 };
                 sfx.play(Cue::CustomerStep, 0.9 * near * weight, 1.0 / weight.max(0.8));
             }
@@ -143,7 +149,7 @@ pub fn flow(
                 if walk(&mut t, SERVE_SPOT, dt) {
                     c.step = Step::Waiting;
                     t.rotation = Quat::IDENTITY;
-                    speech.say(lang.customer(c.order.kind), lang.ask(c.order.kind, c.order.wants), 99.0);
+                    speech.say(lang.customer(c.order.kind), lang.ask(c.order.kind, c.order.wants, shop.0.roll(8)), 99.0);
                     sfx.play(Cue::Ask(c.order.kind), 0.8, 1.0);
                 }
             }
@@ -153,7 +159,8 @@ pub fn flow(
                     c.step = Step::Leaving;
                     if open {
                         shop.0.lose_customer();
-                        speech.say(lang.customer(c.order.kind), lang.walked_out(c.order.kind).to_string(), 3.5);
+                        let line = lang.walked_out(c.order.kind, c.order.wants, shop.0.roll(8));
+                        speech.say(lang.customer(c.order.kind), line, 3.5);
                         sfx.play(Cue::Angry(c.order.kind), 0.8, 0.9);
                     }
                 }

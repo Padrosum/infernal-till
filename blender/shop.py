@@ -85,6 +85,7 @@ def text_mesh(name, body, loc, size, material, rot=(math.pi / 2, 0, 0)):
     ob.data.font = bpy.data.fonts.load(FONT, check_existing=True)
     ob.data.size = size
     ob.data.extrude = 0.004
+    ob.data.resolution_u = 2  # varsayılan eğri çözünürlüğü yazıyı on binlerce üçgene şişiriyor
     ob.data.align_x = "LEFT"
     ob.data.align_y = "CENTER"
     bpy.ops.object.convert(target="MESH")
@@ -197,6 +198,32 @@ def build_shop():
     for k, line in enumerate(["RUH KAVANOZU: 50", "LAV İKSİRİ: 20", "LANETLİ KAFATASI: 100"]):
         parts.append(text_mesh(f"signtext{k}", line, (sx - 0.49, sy - 0.03, sz + 0.16 - k * 0.16), 0.1, ink,
                                rot=(math.pi / 2, 0, 0)))
+
+    # arka duvar rafı (oyuncunun arkası; oyunda BACK_SHELF) ve ikinci tabela
+    for k, z in enumerate((1.055, 2.0)):
+        shelf_b = ps2.box(f"bshelf{k}", (0, -1.14, z), (2.5, 0.34, 0.05), wood)
+        ps2.box_uv(shelf_b, 1.0)
+        parts.append(shelf_b)
+        for bx in (-1.1, 0.0, 1.1):
+            parts.append(ps2.box(f"bbrk{k}{bx}", (bx, -1.2, z - 0.1), (0.05, 0.2, 0.16), beam))
+    rnd_b = random.Random(9)
+    for k in range(9):  # üst rafta süs: eski kitaplar ve mumlar
+        x = -1.1 + k * 0.27
+        if k % 3 == 2:
+            parts.append(ps2.tube(f"candle{k}", (x, -1.12, 2.02), (x, -1.12, 2.02 + rnd_b.uniform(0.08, 0.18)), 0.025, 0.025,
+                                  ps2.flat("wax", (0.85, 0.8, 0.65)), seg=6))
+        else:
+            h = rnd_b.uniform(0.16, 0.24)
+            parts.append(ps2.box(f"book{k}", (x, -1.12, 2.02 + h / 2), (0.07, 0.2, h),
+                                 ps2.flat(f"book{k}", (rnd_b.uniform(0.2, 0.5), rnd_b.uniform(0.05, 0.15), 0.05)),
+                                 rot=(0, rnd_b.uniform(-0.15, 0.15), 0)))
+    bx, by, bz = 0.0, -1.25, 1.62
+    # küçük tabelada tahta dokusunun derzleri yazının üstüne düşüyor; düz boyalı levha
+    parts.append(ps2.box("sign2", (bx, by, bz), (0.62, 0.04, 0.34), ps2.flat("sign2", (0.62, 0.42, 0.24), rough=0.9)))
+    parts.append(ps2.box("sign2frame", (bx, by - 0.015, bz), (0.68, 0.03, 0.4), beam))
+    for k, line in enumerate(["KÜKÜRT KİBRİTİ: 15", "LANET PARŞÖMENİ: 70", "ŞEYTAN BİBERİ: 35"]):
+        parts.append(text_mesh(f"sign2text{k}", line, (bx + 0.24, by + 0.025, bz + 0.09 - k * 0.1), 0.06, ink,
+                               rot=(math.pi / 2, 0, math.pi)))
 
     # yazar kasa
     rx, ry = 1.05, cy - 0.02
@@ -399,6 +426,41 @@ def build_products():
     for k in range(6):
         s.append(ps2.box(f"tooth{k}", (-0.025 + k * 0.01, -0.07, 0.028), (0.008, 0.006, 0.012), bone))
     export("cursed_skull", s)
+
+    # kükürt kibriti: kutu, içinde kırmızı başlı çöpler
+    lib.reset()
+    box_m = ps2.tmat("matchbox", ps2.tex_cloth(81, (0.75, 0.62, 0.2), (0.5, 0.1, 0.05), 32, 0.3))
+    stick = ps2.flat("stick", (0.85, 0.72, 0.45))
+    head = ps2.flat("matchhead", (0.85, 0.12, 0.05), emit=(0.6, 0.08, 0.02), strength=0.6)
+    m = [ps2.box("mbox", (0, 0, 0.03), (0.11, 0.07, 0.06), box_m),
+         ps2.box("mtray", (0.035, 0, 0.055), (0.1, 0.065, 0.02), stick)]
+    for k in range(5):
+        x = -0.03 + k * 0.018
+        m.append(ps2.tube(f"mstick{k}", (x, -0.01, 0.06), (x + 0.005, -0.04, 0.13), 0.004, 0.004, stick, seg=4))
+        m.append(ps2.ball(f"mhead{k}", (x + 0.005, -0.04, 0.133), (0.008, 0.008, 0.011), head, seg=5, rings=3))
+    export("matches", m)
+
+    # lanet parşömeni: rulo, kırmızı mühür
+    lib.reset()
+    parch = ps2.tmat("parchment", ps2.tex_bone(82, 64, 0.7))
+    seal = ps2.flat("seal", (0.6, 0.03, 0.03), rough=0.4)
+    rib = ps2.flat("ribbon", (0.15, 0.02, 0.02))
+    sc = [ps2.tube("roll", (-0.09, 0, 0.035), (0.09, 0, 0.035), 0.035, 0.035, parch, seg=10),
+          ps2.tube("ribbon", (-0.01, 0, 0.035), (0.01, 0, 0.035), 0.038, 0.038, rib, seg=10),
+          ps2.ball("seal", (0, -0.038, 0.035), (0.02, 0.008, 0.02), seal, seg=7, rings=4)]
+    for sx in (-1, 1):
+        sc.append(ps2.tube(f"rod{sx}", (sx * 0.09, 0, 0.035), (sx * 0.11, 0, 0.035), 0.012, 0.012, rib, seg=6))
+    export("scroll", sc)
+
+    # şeytan biberi: kıvrık kırmızı biber, yeşil sap
+    lib.reset()
+    red = ps2.flat("pepper", (0.8, 0.06, 0.03), rough=0.35, emit=(0.4, 0.02, 0.0), strength=0.4)
+    green = ps2.flat("stem", (0.15, 0.4, 0.1))
+    pts = [V((0, 0, 0.03)), V((0.03, 0, 0.06)), V((0.05, 0, 0.11)), V((0.035, 0, 0.16)), V((0.0, 0, 0.18))]
+    pp = ps2.limb("pep", pts, [0.0, 0.022, 0.026, 0.02, 0.012], red, seg=7)
+    pp.append(ps2.tube("stem", (0.0, 0, 0.18), (-0.02, 0, 0.21), 0.008, 0.005, green, seg=4))
+    pp.append(ps2.ball("cap", (0.0, 0, 0.18), (0.016, 0.016, 0.01), green, seg=6, rings=3))
+    export("pepper", pp)
 
 
 def main():

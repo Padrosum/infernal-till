@@ -16,10 +16,16 @@ Rust + Bevy 0.20. Linux ve Windows.
 - **Sağ tık**: elindekini rafa geri koy
 - **Enter**: gün sonu raporundan sonraki güne geç
 
-Ürünler: Ruh Kavanozu (50), Lav İksiri (20), Lanetli Kafatası (100).
+Ürünler: tezgâhta Ruh Kavanozu (50), Lav İksiri (20), Lanetli Kafatası (100);
+arkadaki duvar rafında (arkanı dön) Kükürt Kibriti (15), Lanet Parşömeni (70),
+Şeytan Biberi (35).
+
 Müşteriler: Kızıl İblis (acelesi var), Çok Gözlü (konuşamaz, işaret eder),
-Kukuletalı (az konuşur). Hızlı servis %20 bahşiş getirir; yanlış ürün sabrı
-keser.
+Kukuletalı (az konuşur), İmp (en sabırsızı, havada kanat çırpar), Muhasebeci
+İblis (form, damga, prosedür), İskelet (sonsuz vakti var), Obur (her şeyi yer).
+Her müşteri her ürünü isteyebilir; arka arkaya aynı tip ya da aynı ürün gelmez.
+Her tipin istek, teşekkür, yanlış ürün ve kaçış için birkaç rastgele repliği
+var. Hızlı servis %20 bahşiş getirir; yanlış ürün sabrı keser.
 
 ## Çalıştırma
 
@@ -33,6 +39,8 @@ Ortam değişkenleri:
 |---|---|
 | `INFERNAL_LANG=en` | İngilizce arayüz (varsayılan Türkçe) |
 | `INFERNAL_SHOT=dosya.png` | Kendi kendine oynar, 7. saniyede ekran görüntüsü alır, kapanır |
+| `INFERNAL_SHOT_KIND=0..6` | Çekimde gelecek müşteri tipi (kızıl, göz, kukuleta, imp, muhasebeci, iskelet, obur) |
+| `INFERNAL_SHOT_YAW=3.14` | Çekimde arkaya, duvar rafına bak |
 | `INFERNAL_RES=480x360` | PS2 tuval çözünürlüğünü zorlar |
 | `INFERNAL_FPS=1` | Beş saniyede bir kare hızı |
 | `INFERNAL_NOFX=1` | PS2 son işlemini kapatır |
@@ -64,6 +72,7 @@ vinyetle pencereye keskin büyütülür.
 ## Yol haritası
 
 - **Faz 0 · İskelet** ✅ tezgâh, FPS bakış, PS2 hattı, al-ver, 3 müşteri, gün/kota
+- **Faz 0.5 · Çeşitlilik** ✅ 6 ürün, 7 müşteri tipi, rastgele replikler, arka raf
 - **Faz 1 · Çekirdek döngü**: kota cezası kararı, pazarlık düğmesi, 10 dakikalık eğlence testi
 - **Faz 2 · Derinlik**: sahte ruh muayenesi, hırsız imp, gece stok ve toptancı
 - **Faz 3 · Atmosfer**: ses, müşteri animasyonları, daha fazla diyalog
