@@ -1,0 +1,177 @@
+//! Müşteriler: mağaranın derinliğinden yürüyüp gelir, tezgâhta sabırla
+//! (ya da sabırsızca) bekler, alır ya da söylenerek gider.
+
+use bevy::prelude::*;
+
+use crate::lang::Lang;
+use crate::rules::{CustomerKind, Order};
+use crate::world::{Kit, SERVE_SPOT};
+use crate::{DayOver, ShopRes, Speech};
+
+const ENTRY: Vec3 = Vec3::new(0.6, 0.0, -10.0);
+const EXIT: Vec3 = Vec3::new(7.0, 0.0, -9.0);
+const WALK_SPEED: f32 = 2.1;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Arriving,
+    Waiting,
+    Leaving,
+}
+
+#[derive(Component)]
+pub struct Customer {
+    pub order: Order,
+    pub left: f32,
+    pub step: Step,
+    phase: f32,
+}
+
+impl Customer {
+    /// Nişan alınacak gövde merkezi ve yarıçapı.
+    pub fn hitbox(&self) -> (Vec3, f32) {
+        match self.order.kind {
+            CustomerKind::RedDemon => (Vec3::Y * 1.5, 0.65),
+            CustomerKind::EyeBeast => (Vec3::Y * 1.0, 0.65),
+            CustomerKind::Hooded => (Vec3::Y * 1.4, 0.5),
+        }
+    }
+}
+
+/// glTF içindeki "Head" eklemi; sahibi olan müşteri ve dinlenme dönüşü.
+#[derive(Component)]
+pub struct HeadJoint {
+    owner: Entity,
+    rest: Quat,
+}
+
+#[derive(Resource)]
+pub struct Queue {
+    pub wait: f32,
+}
+
+pub fn setup(mut commands: Commands) {
+    commands.insert_resource(Queue { wait: 1.5 });
+}
+
+/// Modeller +Z'ye (oyuncuya) bakar; yürürken gittiği yöne döner.
+fn facing(dir: Vec3) -> Quat {
+    Transform::IDENTITY.looking_to(-dir, Vec3::Y).rotation
+}
+
+fn spawn_customer(commands: &mut Commands, kit: &Kit, order: Order, phase: f32) {
+    commands.spawn((
+        Customer { order, left: order.patience, step: Step::Arriving, phase },
+        WorldAssetRoot(kit.customer(order.kind)),
+        Transform::from_translation(ENTRY).with_rotation(facing(SERVE_SPOT - ENTRY)),
+    ));
+}
+
+/// Yeni yüklenen modellerde "Head" düğümünü bulup müşterisine bağlar.
+pub fn find_heads(
+    mut commands: Commands,
+    names: Query<(Entity, &Name, &Transform), Added<Name>>,
+    parents: Query<&ChildOf>,
+    customers: Query<(), With<Customer>>,
+) {
+    for (e, name, t) in &names {
+        if name.as_str() != "Head" {
+            continue;
+        }
+        let mut cur = e;
+        while let Ok(p) = parents.get(cur) {
+            cur = p.parent();
+            if customers.contains(cur) {
+                commands.entity(e).insert(HeadJoint { owner: cur, rest: t.rotation });
+                break;
+            }
+        }
+    }
+}
+
+/// Müşteri akışı: kuyruk sayacı, yürüme, bekleme, sabır, ayrılma.
+pub fn flow(
+    mut commands: Commands,
+    time: Res<Time>,
+    kit: Res<Kit>,
+    lang: Res<Lang>,
+    mut queue: ResMut<Queue>,
+    mut shop: ResMut<ShopRes>,
+    day_over: Res<DayOver>,
+    mut speech: ResMut<Speech>,
+    mut customers: Query<(Entity, &mut Customer, &mut Transform)>,
+    shot: Res<crate::Shot>,
+) {
+    let dt = time.delta_secs();
+    let open = shop.0.open() && day_over.0.is_none();
+    if open && customers.is_empty() {
+        queue.wait -= dt;
+        if queue.wait <= 0.0 {
+            let mut order = shop.0.next_order();
+            if shot.active() {
+                // çekimde referans görseldeki gibi kızıl iblis ruh kavanozu ister
+                order = Order { kind: CustomerKind::RedDemon, wants: crate::rules::Product::SoulJar, patience: 16.0 };
+            }
+            spawn_customer(&mut commands, &kit, order, time.elapsed_secs());
+            queue.wait = shop.0.next_gap();
+        }
+    }
+
+    for (entity, mut c, mut t) in &mut customers {
+        match c.step {
+            Step::Arriving => {
+                if walk(&mut t, SERVE_SPOT, dt) {
+                    c.step = Step::Waiting;
+                    t.rotation = Quat::IDENTITY;
+                    speech.say(lang.customer(c.order.kind), lang.ask(c.order.kind, c.order.wants), 99.0);
+                }
+            }
+            Step::Waiting => {
+                c.left -= dt;
+                if c.left <= 0.0 || !open {
+                    c.step = Step::Leaving;
+                    if open {
+                        shop.0.lose_customer();
+                        speech.say(lang.customer(c.order.kind), lang.walked_out(c.order.kind).to_string(), 3.5);
+                    }
+                }
+            }
+            Step::Leaving => {
+                if walk(&mut t, EXIT, dt) {
+                    commands.entity(entity).despawn();
+                }
+            }
+        }
+    }
+}
+
+/// Hedefe yürür, yüzünü gittiği yöne çevirir. Varınca `true`.
+fn walk(t: &mut Transform, to: Vec3, dt: f32) -> bool {
+    let d = to - t.translation;
+    let step = WALK_SPEED * dt;
+    if d.length() <= step {
+        t.translation = to;
+        return true;
+    }
+    let dir = d.normalize();
+    t.translation += dir * step;
+    t.rotation = t.rotation.slerp(facing(dir), (dt * 8.0).min(1.0));
+    false
+}
+
+/// Yürürken sallanma, beklerken nefes ve sabırsızlıkta baş sallama.
+pub fn animate(time: Res<Time>, customers: Query<&Customer>, mut heads: Query<(&HeadJoint, &mut Transform)>) {
+    let t = time.elapsed_secs();
+    for (joint, mut head) in &mut heads {
+        let Ok(c) = customers.get(joint.owner) else {
+            continue;
+        };
+        let ph = t + c.phase;
+        let rush = 1.0 - (c.left / c.order.patience).clamp(0.0, 1.0);
+        let (roll, nod) = match c.step {
+            Step::Waiting => ((ph * (2.0 + rush * 10.0)).sin() * 0.05 * (0.4 + rush * 2.5), (ph * 1.3).sin() * 0.05),
+            _ => ((ph * 6.0).sin() * 0.05, (ph * 12.0).sin() * 0.04),
+        };
+        head.rotation = joint.rest * Quat::from_rotation_z(roll) * Quat::from_rotation_x(nod);
+    }
+}

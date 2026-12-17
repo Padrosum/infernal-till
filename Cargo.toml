@@ -1,0 +1,32 @@
+[package]
+name = "infernal-till"
+version = "0.1.0"
+edition = "2024"
+authors = ["Alihan Karakuş"]
+description = "Infernal Till: cehennemde tezgâh arkasında, PS2 görünümlü FPS dükkân oyunu"
+publish = false
+
+[dependencies]
+bevy = { version = "0.20", default-features = false, features = [
+    "3d",
+    "ui",
+    "audio",
+    "wav",
+    "png",
+    "tonemapping_luts",
+    "dfg_lut",
+] }
+
+# Geliştirmede bağımlılıklar optimize, oyun kodu hızlı derlenir.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Dağıtım: bütün program LTO, sembolsüz ikili.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
