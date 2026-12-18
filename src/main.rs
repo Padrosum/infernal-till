@@ -112,7 +112,7 @@ pub fn image_nearest(assets: &AssetServer, path: &str) -> Handle<Image> {
         .load(path.to_string())
 }
 
-/// `INFERNAL_SHOT_SCREEN=title|menu|prologue|story`: çekimde açılış ekranları;
+/// `INFERNAL_SHOT_SCREEN=title|menu|prologue|story|epilogue`: çekimde açılış ekranları;
 /// story gün başı konuşmasını gösterir (`INFERNAL_SHOT_DAY` ile gün seçilir).
 fn shot_screen(shot_mode: bool) -> (menu::Screen, bool) {
     if !shot_mode {
@@ -131,6 +131,15 @@ fn shot_screen(shot_mode: bool) -> (menu::Screen, bool) {
             false,
         ),
         Some("story") => (menu::Screen::Playing, true),
+        Some("epilogue") => (
+            menu::Screen::Epilogue(
+                std::env::var("INFERNAL_SHOT_CARD")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0),
+            ),
+            false,
+        ),
         _ => (menu::Screen::Playing, false),
     }
 }
@@ -198,6 +207,7 @@ fn main() {
         .insert_resource(story::Story::new(story_on))
         .add_message::<menu::NewGame>()
         .add_message::<menu::LoadGame>()
+        .add_message::<menu::Finish>()
         .init_resource::<DayOver>()
         .init_resource::<Wholesale>()
         .init_resource::<thief::Plan>()
@@ -243,6 +253,7 @@ fn main() {
                     menu::input,
                     menu::new_game,
                     menu::load_game,
+                    menu::finish,
                     menu::show,
                     hud::update,
                     hud::wholesale_view,

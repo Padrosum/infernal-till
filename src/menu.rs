@@ -13,7 +13,7 @@ use crate::hud::{BLOOD, BONE, INK, bg, column, font, row};
 use crate::image_nearest;
 use crate::lang::Lang;
 use crate::sound::{Cue, Sfx};
-use crate::story::{PROLOGUE, Story};
+use crate::story::{EPILOGUE, PROLOGUE, Story};
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
@@ -21,6 +21,8 @@ pub enum Screen {
     Menu,
     Prologue(usize),
     Playing,
+    /// Yabancıyla gidince bitiş kartları; sonunda oyun sıfırlanır.
+    Epilogue(usize),
 }
 
 /// Bir oyun başlatıldı mı (menüde "Devam" görünür).
@@ -298,8 +300,7 @@ pub fn input(
     mut hovered: Local<Option<Item>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     shot: Res<crate::Shot>,
-    mut reset: MessageWriter<NewGame>,
-    mut load: MessageWriter<LoadGame>,
+    (mut reset, mut load, mut finish): (MessageWriter<NewGame>, MessageWriter<LoadGame>, MessageWriter<Finish>),
     day_over: Res<crate::DayOver>,
     save: Res<crate::save::SaveFile>,
 ) {
@@ -325,6 +326,19 @@ pub fn input(
             } else if next || mouse.just_pressed(MouseButton::Left) {
                 *screen = Screen::Prologue(i + 1);
                 sfx.play(Cue::Tick, 0.4, 0.7);
+            }
+        }
+        Screen::Epilogue(i) => {
+            if next || mouse.just_pressed(MouseButton::Left) {
+                if i + 1 >= EPILOGUE.len() {
+                    // oyun bitti: kayıt silinir, başlığa dönülür
+                    finish.write(Finish);
+                    started.0 = false;
+                    *screen = Screen::Title;
+                } else {
+                    *screen = Screen::Epilogue(i + 1);
+                    sfx.play(Cue::Tick, 0.4, 0.7);
+                }
             }
         }
         Screen::Playing => {
@@ -449,6 +463,27 @@ pub fn new_game(
     save.write(&shop.0, crate::rules::SavePhase::Morning);
 }
 
+/// Oyun "Bahçe" sonuyla bitti: dükkân sıfırlanır, kayıt silinir.
+#[derive(Message)]
+pub struct Finish;
+
+pub fn finish(
+    mut events: MessageReader<Finish>,
+    mut reset: MessageWriter<NewGame>,
+    mut save: ResMut<crate::save::SaveFile>,
+    mut done: Local<bool>,
+) {
+    if *done {
+        // yeni oyunun yazdığı birinci gün kaydı da silinir: menüde "Devam" olmasın
+        save.delete();
+        *done = false;
+    }
+    if events.read().count() > 0 {
+        reset.write(NewGame);
+        *done = true;
+    }
+}
+
 /// Açılışta "Devam et": dükkân kayıttan gelir. Gece kaydıysa toptancı açılır.
 #[derive(Message)]
 pub struct LoadGame;
@@ -528,7 +563,7 @@ pub fn show(
     set(&mut boxes.p0(), vis(s != Screen::Playing));
     set(&mut boxes.p1(), vis(s == Screen::Title));
     set(&mut boxes.p2(), vis(s == Screen::Menu));
-    set(&mut boxes.p3(), vis(matches!(s, Screen::Prologue(_))));
+    set(&mut boxes.p3(), vis(matches!(s, Screen::Prologue(_) | Screen::Epilogue(_))));
 
     let shown = visible_items(started.0 || save.exists);
     let focused = shown.get(focus.0.min(shown.len() - 1)).copied();
@@ -563,7 +598,16 @@ pub fn show(
                 color.0 = if i + 1 == PROLOGUE.len() { BLOOD } else { BONE };
                 if lang == Lang::Tr { tr } else { en }
             }
+            (Copy::Prologue, Screen::Epilogue(i)) => {
+                let (tr, en) = EPILOGUE[i.min(EPILOGUE.len() - 1)];
+                color.0 = if i + 1 == EPILOGUE.len() { BLOOD } else { BONE };
+                if lang == Lang::Tr { tr } else { en }
+            }
             (Copy::Prologue, _) => "",
+            (Copy::PrologueHint, Screen::Epilogue(_)) => match lang {
+                Lang::Tr => "[Boşluk] Devam",
+                Lang::En => "[Space] Next",
+            },
             _ => copy(c, lang),
         };
         if text.0 != want {
@@ -590,6 +634,7 @@ mod tests {
             .insert_resource(crate::save::SaveFile::none())
             .add_message::<NewGame>()
             .add_message::<LoadGame>()
+            .add_message::<Finish>()
             .init_resource::<crate::DayOver>()
             .add_systems(Update, input);
         app.world_mut().spawn((CursorOptions::default(), PrimaryWindow));

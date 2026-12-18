@@ -74,6 +74,16 @@ anlatısına dayanır.
 - **Kızıl Ay.** Üçüncü günden itibaren bazı sabahlar gök kan rengine döner:
   kan yağmuru yağar, koro duyulur. O gün müşteriler telaşlıdır, zamma kolay
   razı olur, ama sahte ruh da boldur.
+- **Kuyruk ve çoklu sipariş.** Tezgâhta biri, arkasında biri bekler. Üçüncü
+  günden itibaren bazıları iki ürün ister; ilkini tezgâha bırakır, ikisini
+  birlikte ödersin.
+- **Dükkân yükseltmeleri.** Gece Mammon'dan kalıcı eşya: sahteyi ele veren
+  büyüteç, hırsızı oyalayan kapı zili, sabır tütsüsü, müşteri çeken fener.
+- **Canlı şeytanlar.** Konuşurken çeneleri oynar, rafı gösterir, sevinince
+  kollarını kaldırır, kızınca yumruğunu tezgâha indirir; imp kanat çırpar.
+- **Bir son.** Sekiz gün dayanırsan Yabancı geri gelir. Kimseyi kandırmadıysan
+  ve kimseye kanmadıysan kapıyı açar: gidebilir ya da kalabilirsin. Kalırsan
+  sabahları eski tanıdıklar uğrar, Yabancı her sekiz günde bir yine bakar.
 - **Otomatik kayıt.** Her sabah ve her gece kaydedilir; menüden "Devam et".
   Kovulursan kayıt da gider.
 - **PS2 görünümü.** Düşük çözünürlüklü tuval, 15 bit renk, Bayer dither; havada
@@ -117,7 +127,8 @@ morning someone drops by before opening: your file clerk, Mammon himself, a
 veteran of the War in Heaven, Baal's envoy, and a stranger who makes flowers
 bloom in the sulphur. Some mornings the Red Moon rises: blood rain, a choir,
 hurried customers and plenty of fake souls. Progress saves every morning and
-night. Linux (AppImage) and Windows (installer). Switch the
+night. Survive eight days and the Stranger returns: if you cheated no one and
+let no one cheat you, he opens the door. Linux (AppImage) and Windows (installer). Switch the
 language to English from the main menu.
 
 ## Geliştirme
@@ -137,10 +148,12 @@ Ortam değişkenleri:
 | `INFERNAL_SHOT_KIND=0..6` | Çekimde gelecek müşteri tipi (kızıl, göz, kukuleta, imp, muhasebeci, iskelet, obur) |
 | `INFERNAL_SHOT_SCENE=orb\|thief\|wholesale` | Çekimde sahte küre muayenesi, hırsız imp ya da gece toptancısı |
 | `INFERNAL_SHOT_FIRED=1` | Çekimde gün hemen biter, kovulma ekranı görünür |
-| `INFERNAL_SHOT_SCREEN=title\|menu\|prologue\|story` | Çekimde giriş, menü, önsöz kartı (`INFERNAL_SHOT_CARD=0..5`) ya da gün başı konuşması |
+| `INFERNAL_SHOT_SCREEN=title\|menu\|prologue\|story\|epilogue` | Çekimde giriş, menü, önsöz ya da bitiş kartı (`INFERNAL_SHOT_CARD`) ya da gün başı konuşması |
 | `INFERNAL_SHOT_DAY=6` | Çekimde günü seçer (gün başı konuşmasıyla birlikte) |
 | `INFERNAL_SHOT_YAW=3.14` | Çekimde arkaya, duvar rafına bak |
 | `INFERNAL_SHOT_MOON=1` | Çekimde Kızıl Ay günü |
+| `INFERNAL_SHOT_GESTURE=point\|offer\|happy\|angry\|storm` | Çekimden hemen önce tezgâhtaki müşteri bu hareketi yapar |
+| `INFERNAL_SHOT_TIME=12` | Çekim anı (saniye, varsayılan 7) |
 | `INFERNAL_SAVE_DIR=klasör` | Kayıt yeri (varsayılan Linux'ta `~/.local/share/infernal-till`, Windows'ta `%APPDATA%\InfernalTill`) |
 | `INFERNAL_RES=480x360` | PS2 tuval çözünürlüğünü zorlar |
 | `INFERNAL_FPS=1` | Beş saniyede bir kare hızı |
@@ -198,9 +211,10 @@ python3 tools/ui_lint.py      # uzun tire, palet ve WCAG kontrast denetimi
   ödemelerin %40'ı ruh küresiyle, sahtesinin kusuru muayenede görülür (yeşil ışık, çatlak,
   "LİMBO" damgası, titreme); 2. günden itibaren hırsız imp
 - **Faz 3 · Atmosfer** 🔨 kıvılcım ve kül, Kızıl Ay (kan yağmuru, kızıl sis, koro), üç katmanlı
-  müzik, gerilimde daralan vinyet ✅; müşteri animasyonları
+  müzik, gerilimde daralan vinyet ✅; çene, kol ve kanat animasyonları, olaylara beden tepkisi ✅
 - **Faz 4 · İçerik** 🔨 giriş ekranı, ana menü, önsöz ✅; 8 günlük gün başı konuşmaları ve
-  günle açılan müşteri dedikoduları ✅; kampanyanın sonu, olaylar
+  günle açılan müşteri dedikoduları ✅; 9. gün Yabancı ile son (dürüstlüğe göre kapı), sonsuz kipte
+  dönüşümlü ziyaretçiler ✅; kuyruk, çoklu sipariş, dükkân yükseltmeleri ✅
 - **Faz 5 · Yayın** 🔨 otomatik kayıt ✅; ayarlar, gamepad, itch.io demosu
 
 Fontlar: Noto (SIL OFL, `assets/fonts/OFL.txt`).

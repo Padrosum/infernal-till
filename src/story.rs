@@ -59,6 +59,153 @@ pub const BLOOD_MOON: (&str, &str) = (
     "The sky is the color of blood. The Red Moon has risen: everyone is in a hurry today and agrees to a markup quickly. But watch the orbs; fakes are everywhere.",
 );
 
+/// Hikâyenin sonu: Yabancı döner. Dürüst satıcıya kapıyı açar (son satır seçim).
+pub const STRANGER_OFFER: &[Line] = &[
+    l(Stranger, "Korkma. Yine ben.", "Fear not. It is me again."),
+    l(You, "Kükürdün arasından yine bir çiçek açtı.", "Another flower opened in the sulphur."),
+    l(
+        Stranger,
+        "Seni izledim. Kimseyi kandırmadın, kimseye kanmadın. Bu tezgâhta bunu başaran az olur.",
+        "I watched you. You cheated no one, and no one cheated you. Few manage that at this counter.",
+    ),
+    l(
+        Stranger,
+        "Kapı açık. Benimle gelebilirsin. Ya da kalırsın; tezgâh seni bekler, Mammon da.",
+        "The door is open. You can come with me. Or stay; the counter waits for you, and so does Mammon.",
+    ),
+];
+
+/// Kalmayı seçince.
+pub const STRANGER_STAY: &[Line] = &[
+    l(You, "Kalıyorum. Burada daha işim var.", "I'm staying. I still have work here."),
+    l(
+        Stranger,
+        "Öyle olsun. Bahçenin kapısı kapanmaz; ben yine gelirim.",
+        "So be it. The garden's door does not close; I will come again.",
+    ),
+    l(
+        Mammon,
+        "Akıllıca. Ama bil: kotan bundan sonra her gün daha da büyüyecek. Ebediyen bir vadedir.",
+        "Wise. But know this: from now on your quota grows faster every day. Forever is a payment term.",
+    ),
+];
+
+/// Dürüst kalmayan satıcıya Yabancı kapıyı açmaz; 8 gün sonra yine gelir.
+pub const STRANGER_FALLEN: &[Line] = &[
+    l(Stranger, "Korkma. Yine ben.", "Fear not. It is me again."),
+    l(
+        Stranger,
+        "Sana ne demiştim? Kimseyi kandırma, kimseye kanma.",
+        "What did I tell you? Cheat no one, let no one cheat you.",
+    ),
+    l(
+        You,
+        "Zamlar, sahte küreler. Mammon'un defterinde hepsi yazıyor.",
+        "The markups, the fake orbs. It is all in Mammon's ledger.",
+    ),
+    l(
+        Stranger,
+        "Kapı bugün açılmayacak. Sekiz gün sonra yine geleceğim. O zamana kadar insan kal.",
+        "The door will not open today. I will come again in eight days. Stay human until then.",
+    ),
+    l(
+        Mammon,
+        "Duydun. Sen bendesin. Kota her gün büyüyecek.",
+        "You heard him. You are mine. The quota grows every day.",
+    ),
+];
+
+/// Hikâyeden sonraki sabahlar: dönüşümlü ziyaretçiler.
+pub const VISITS: &[&[Line]] = &[
+    &[
+        l(
+            Mammon,
+            "Hikâye bitti mi sandın? Benim defterimde ebediyen daha yeni başlıyor.",
+            "Did you think the story was over? In my ledger, forever has only just begun.",
+        ),
+        l(Mammon, "Kota bugün de büyüdü. Haracı unutma.", "The quota grew again today. Don't forget the tribute."),
+    ],
+    &[
+        l(
+            Kind(K::Glutton),
+            "Baal hâlâ bekliyor, satıcı. Kotan zorlaştıkça beni hatırlarsın.",
+            "Baal is still waiting, shopkeeper. The harder your quota gets, the more you'll think of me.",
+        ),
+        l(You, "Bazı pazarlıklar yapılmaz.", "Some deals are never made."),
+    ],
+    &[
+        l(
+            Kind(K::Accountant),
+            "Dosyanda yeni bir sayfa açtım. Başlığı: uzun süreli.",
+            "I opened a new page in your file. The heading: long term.",
+        ),
+        l(
+            Kind(K::Accountant),
+            "Burada uzun süreli olanlar ya müdür olur ya kazan odunu.",
+            "Long-termers here either become managers or cauldron firewood.",
+        ),
+    ],
+    &[
+        l(
+            Kind(K::RedDemon),
+            "Gökte yine kan yağacakmış. Göksel Savaş'tan beri böyle sabahları sevmem.",
+            "They say it will rain blood again. I haven't liked mornings like this since the War in Heaven.",
+        ),
+        l(Kind(K::RedDemon), "Kavanozum hazır olsun, satıcı.", "Have my jar ready, shopkeeper."),
+    ],
+    &[
+        l(
+            Kind(K::Hooded),
+            "Azazel yeni küreler ördü. Kusurları daha ince.",
+            "Azazel has woven new orbs. Their flaws are finer.",
+        ),
+        l(Kind(K::Hooded), "Gözünü dört aç.", "Keep your eyes open."),
+    ],
+    &[
+        l(
+            Kind(K::Skeleton),
+            "Benden önce bu tezgâhta biri vardı. Yabancıyla gitti. Bir daha görmedim.",
+            "Someone worked this counter before you. Left with the Stranger. I never saw them again.",
+        ),
+        l(You, "Kapı hep açık mıydı?", "Was the door always open?"),
+        l(Kind(K::Skeleton), "Yalnız bakmasını bilene.", "Only to those who knew how to look."),
+    ],
+];
+
+/// Gidince: bitiş kartları (son kart kan renginde).
+pub const EPILOGUE: &[(&str, &str)] = &[
+    (
+        "Yabancı tezgâhın kapağını kaldırdı. Arkasında kükürt yoktu.",
+        "The Stranger lifted the counter flap. There was no sulphur behind it.",
+    ),
+    (
+        "Yürüdün. Bastığın her yerde, onunkinde olduğu gibi, küçük bir çiçek açtı.",
+        "You walked. Wherever you stepped, as wherever he stepped, a small flower opened.",
+    ),
+    (
+        "Arkanda Mammon'un defteri kapandı. Hesabında tek satır kaldı: ödendi.",
+        "Behind you Mammon's ledger closed. One line remained on your account: paid.",
+    ),
+    (
+        "Janlon'un ışığı, uzun zamandır ilk kez, yüzüne değdi.",
+        "The light of Janlon touched your face, for the first time in a long while.",
+    ),
+    ("Korkma, dedi. Korkmadın.", "Fear not, he said. You did not."),
+    ("SON · BAHÇE", "THE END · THE GARDEN"),
+];
+
+/// Bugünün sabah konuşması ve sonunda seçim olup olmadığı.
+pub fn morning(shop: &crate::rules::Shop) -> (&'static [Line], bool) {
+    let day = shop.day;
+    if crate::rules::stranger_day(day) {
+        if shop.honest() { (STRANGER_OFFER, true) } else { (STRANGER_FALLEN, false) }
+    } else if day > crate::rules::STORY_DAYS {
+        (VISITS[(day as usize) % VISITS.len()], false)
+    } else {
+        (beat(day), false)
+    }
+}
+
 /// Yeni oyunun önsöz kartları.
 pub const PROLOGUE: &[(&str, &str)] = &[
     ("Öldün.", "You died."),
@@ -345,6 +492,8 @@ pub struct Story {
     queue: VecDeque<(Who, &'static str, &'static str)>,
     /// Çekimde ve testte gün başı konuşması yok.
     pub disabled: bool,
+    /// Son satırda seçim bekleniyor: [1] git, [2] kal.
+    pub choice: bool,
 }
 
 impl Story {
@@ -362,13 +511,15 @@ impl Story {
     pub fn reset(&mut self) {
         self.told = 0;
         self.queue.clear();
+        self.choice = false;
     }
 }
 
 pub fn tell(
     keys: Res<ButtonInput<KeyCode>>,
     lang: Res<Lang>,
-    shop: Res<ShopRes>,
+    mut shop: ResMut<ShopRes>,
+    mut screen: ResMut<crate::menu::Screen>,
     day_over: Res<DayOver>,
     mut story: ResMut<Story>,
     mut speech: ResMut<Speech>,
@@ -380,12 +531,34 @@ pub fn tell(
     let day = shop.0.day;
     if story.told != day {
         story.told = day;
-        story.queue = beat(day).iter().map(|l| (l.who, l.tr, l.en)).collect();
+        let (lines, choice) = morning(&shop.0);
+        if crate::rules::stranger_day(day) {
+            // Yabancı baktı: defter yeni dönem için açılır
+            shop.0.reset_deeds();
+        }
+        story.choice = choice;
+        story.queue = lines.iter().map(|l| (l.who, l.tr, l.en)).collect();
         if shop.0.blood_moon {
             story.queue.push_back((You, BLOOD_MOON.0, BLOOD_MOON.1));
         }
         if story.telling() {
             sfx.play(Cue::DayEnd, 0.35, 1.4);
+        }
+    } else if story.choice && story.queue.len() == 1 {
+        // son satır seçim: yalnız 1 ya da 2
+        if keys.just_pressed(KeyCode::Digit1) || keys.just_pressed(KeyCode::Numpad1) {
+            story.choice = false;
+            story.queue.clear();
+            speech.line.clear();
+            speech.who.clear();
+            *screen = crate::menu::Screen::Epilogue(0);
+            sfx.play(Cue::DayEnd, 0.6, 0.6);
+            return;
+        }
+        if keys.just_pressed(KeyCode::Digit2) || keys.just_pressed(KeyCode::Numpad2) {
+            story.choice = false;
+            story.queue.clear();
+            story.queue.extend(STRANGER_STAY.iter().map(|l| (l.who, l.tr, l.en)));
         }
     } else if story.telling()
         && (keys.just_pressed(KeyCode::Space)
@@ -405,11 +578,17 @@ pub fn tell(
             Lang::En => *en,
         };
         // iç ses tırnaksız, konuşanlar tırnaklı
-        let line = if *who == You {
+        let mut line = if *who == You {
             raw.to_string()
         } else {
             quoted(raw)
         };
+        if story.choice && story.queue.len() == 1 {
+            line += match *lang {
+                Lang::Tr => "\n[1] Yabancıyla git    [2] Tezgâhta kal",
+                Lang::En => "\n[1] Go with the Stranger    [2] Stay at the counter",
+            };
+        }
         if speech.line != line {
             speech.say(who.name(*lang), line, f32::MAX);
         }
@@ -432,6 +611,28 @@ mod tests {
             }
         }
         assert!(!beat(1).is_empty());
+        for lines in [STRANGER_OFFER, STRANGER_STAY, STRANGER_FALLEN].into_iter().chain(VISITS.iter().copied()) {
+            for line in lines {
+                assert!(!line.tr.contains('—') && !line.en.contains('—'));
+            }
+        }
+    }
+
+    #[test]
+    fn stranger_judges_on_day_nine() {
+        let mut shop = crate::rules::Shop::new(1);
+        shop.day = crate::rules::STORY_DAYS + 1;
+        let (lines, choice) = morning(&shop);
+        assert!(choice && lines.len() == STRANGER_OFFER.len());
+        shop.markups_sold = crate::rules::HONEST_MARKUPS + 1;
+        let (lines, choice) = morning(&shop);
+        assert!(!choice && lines.len() == STRANGER_FALLEN.len());
+        // sonraki sabahlar ziyaretçi; 8 gün sonra Yabancı yine
+        shop.day += 1;
+        assert!(!morning(&shop).1 && morning(&shop).0.len() <= 3);
+        shop.day = 2 * crate::rules::STORY_DAYS + 1;
+        shop.reset_deeds();
+        assert!(morning(&shop).1);
     }
 
     #[test]

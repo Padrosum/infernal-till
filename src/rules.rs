@@ -213,6 +213,15 @@ pub const LANTERN_GAP: f32 = 0.55;
 pub const THIEF_GRAB: [f32; 2] = [4.0, 7.0];
 /// Çoklu sipariş olasılığı (3. günden itibaren; obur iki katı ister).
 pub const MULTI_CHANCE: f32 = 0.18;
+/// Yabancı'nın gözünde dürüst kalmanın sınırı (son ziyaretinden beri).
+pub const HONEST_MARKUPS: u32 = 6;
+pub const HONEST_FAKES: u32 = 3;
+
+/// Yabancı'nın geldiği sabahlar: hikâyenin ertesi günü ve sonra her 8 günde bir.
+pub fn stranger_day(day: u32) -> bool {
+    day > STORY_DAYS && (day - 1).is_multiple_of(STORY_DAYS)
+}
+
 /// Kuyrukta beklerken sabır bu hızla azalır.
 pub const QUEUE_PATIENCE_RATE: f32 = 0.5;
 
@@ -359,6 +368,10 @@ pub struct Shop {
     pub blood_moon: bool,
     /// Alınan yükseltmeler (`Upgrade::ALL` sırası).
     pub upgrades: [bool; 4],
+    /// Yabancı'nın son ziyaretinden beri zamlı satışlar ("kimseyi kandırma").
+    pub markups_sold: u32,
+    /// Aynı sürede kabul edilen sahte ruhlar ("kimseye kanma").
+    pub fakes_taken: u32,
     rng: u64,
     last: Option<(CustomerKind, Product)>,
 }
@@ -379,6 +392,8 @@ impl Shop {
             bounty: 0,
             blood_moon: false,
             upgrades: [false; 4],
+            markups_sold: 0,
+            fakes_taken: 0,
             rng: splitmix(seed) | 1,
             last: None,
         }
@@ -452,6 +467,17 @@ impl Shop {
         if self.has(Upgrade::Lantern) { gap * LANTERN_GAP } else { gap }
     }
 
+    /// Yabancı'nın ölçüsü: az zam, az sahte.
+    pub fn honest(&self) -> bool {
+        self.markups_sold <= HONEST_MARKUPS && self.fakes_taken <= HONEST_FAKES
+    }
+
+    /// Yabancı geldi ve baktı: defter yeni dönem için sıfırlanır.
+    pub fn reset_deeds(&mut self) {
+        self.markups_sold = 0;
+        self.fakes_taken = 0;
+    }
+
     pub fn has(&self, u: Upgrade) -> bool {
         self.upgrades[u.index()]
     }
@@ -492,6 +518,7 @@ impl Shop {
         self.served += 1;
         if fake {
             self.counterfeit += total;
+            self.fakes_taken += 1;
         }
     }
 
@@ -566,6 +593,7 @@ impl Shop {
         let steps = (markup / 25) as i32;
         let chance = self.tolerance(order.kind).powi(steps);
         if self.unit() < chance {
+            self.markups_sold += 1;
             return Haggle::Accept(Sale { price: marked_up(order.price(), markup), tip: 0 });
         }
         if markup >= 100 && self.unit() < 0.5 {
@@ -671,7 +699,7 @@ impl Shop {
             .last
             .map_or("-".to_string(), |(k, p)| format!("{},{}", k.index(), p.index()));
         format!(
-            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nmoon={}\nupgrades={}\nrng={}\nlast={last}\n",
+            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nmoon={}\nupgrades={}\ndeeds={},{}\nrng={}\nlast={last}\n",
             match phase {
                 SavePhase::Morning => "morning",
                 SavePhase::Night => "night",
@@ -682,6 +710,8 @@ impl Shop {
             stock.join(","),
             u8::from(self.blood_moon),
             self.upgrades.iter().map(|u| if *u { '1' } else { '0' }).collect::<String>(),
+            self.markups_sold,
+            self.fakes_taken,
             self.rng,
         )
     }
@@ -715,6 +745,11 @@ impl Shop {
                     shop.stock = v.try_into().ok()?;
                 }
                 "moon" => shop.blood_moon = value == "1",
+                "deeds" => {
+                    let (m, f) = value.split_once(',')?;
+                    shop.markups_sold = m.parse().ok()?;
+                    shop.fakes_taken = f.parse().ok()?;
+                }
                 "upgrades" => {
                     if value.len() != 4 || !value.chars().all(|c| c == '0' || c == '1') {
                         return None;
@@ -994,6 +1029,31 @@ mod tests {
     }
 
     #[test]
+    fn stranger_counts_deeds() {
+        assert!(!stranger_day(STORY_DAYS));
+        assert!(stranger_day(STORY_DAYS + 1));
+        assert!(stranger_day(2 * STORY_DAYS + 1));
+        assert!(!stranger_day(STORY_DAYS + 2));
+        let mut shop = Shop::new(3);
+        assert!(shop.honest());
+        // zamlı satışlar sayılır
+        let o = Order::single(CustomerKind::Accountant, Product::SoulJar, 20.0);
+        let mut sold = 0;
+        while sold <= HONEST_MARKUPS {
+            if let Haggle::Accept(_) = shop.offer(&o, 10.0, 25) {
+                sold += 1;
+            }
+        }
+        assert!(!shop.honest());
+        shop.reset_deeds();
+        assert!(shop.honest());
+        for _ in 0..=HONEST_FAKES {
+            shop.credit(Sale { price: 10, tip: 0 }, true);
+        }
+        assert!(!shop.honest());
+    }
+
+    #[test]
     fn save_round_trip() {
         let mut shop = Shop::new(42);
         for _ in 0..5 {
@@ -1005,12 +1065,15 @@ mod tests {
         shop.stock = [1, 0, 7, 3, 9, 2];
         shop.blood_moon = true;
         shop.upgrades = [true, false, true, false];
+        shop.markups_sold = 4;
+        shop.fakes_taken = 2;
         for phase in [SavePhase::Morning, SavePhase::Night] {
             let (mut back, p) = Shop::from_save(&shop.to_save(phase)).expect("kayıt okunmalı");
             assert_eq!(p, phase);
             assert_eq!((back.day, back.wallet, back.strikes, back.stock), (4, 123, 2, shop.stock));
             assert!(back.blood_moon);
             assert_eq!(back.upgrades, [true, false, true, false]);
+            assert_eq!((back.markups_sold, back.fakes_taken), (4, 2));
             assert_eq!(back.open(), phase == SavePhase::Morning);
             // aynı zar dizisi: yüklenen oyun kaydedilenle aynı müşterileri getirir
             let mut orig = shop.clone();
