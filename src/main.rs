@@ -53,6 +53,8 @@ pub struct Speech {
     pub who: String,
     pub line: String,
     ttl: f32,
+    /// Cümle söyleneli geçen süre (çene hareketi için).
+    pub age: f32,
 }
 
 impl Speech {
@@ -60,6 +62,7 @@ impl Speech {
         self.who = who.to_string();
         self.line = line;
         self.ttl = ttl;
+        self.age = 0.0;
     }
 }
 
@@ -262,7 +265,7 @@ fn main() {
                 world::no_view_shadows,
                 world::show_stock,
                 orb::animate,
-                customer::find_heads,
+                customer::find_joints,
                 customer::animate,
                 player::bob_held,
                 shot_capture,
@@ -383,6 +386,7 @@ fn clock(
 fn fade_texts(time: Res<Time>, mut speech: ResMut<Speech>, mut popup: ResMut<Popup>) {
     let dt = time.delta_secs();
     if !speech.line.is_empty() {
+        speech.age += dt;
         speech.ttl -= dt;
         if speech.ttl <= 0.0 {
             speech.line.clear();
@@ -454,6 +458,25 @@ fn stage_scene(
         return;
     }
     let t = time.elapsed_secs();
+    // `INFERNAL_SHOT_GESTURE=point|offer|happy|angry|storm`: çekimden biraz önce
+    // tezgâhtaki müşteri bu hareketi yapar (`INFERNAL_SHOT_GESTURE_AT`, varsayılan 0.6 sn önce)
+    if let Ok(name) = std::env::var("INFERNAL_SHOT_GESTURE") {
+        let lead: f32 = std::env::var("INFERNAL_SHOT_GESTURE_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(0.6);
+        if t > 7.0 - lead
+            && let Some(mut c) = customers.iter_mut().find(|c| c.step == customer::Step::Waiting)
+        {
+            use customer::Gesture as G;
+            c.act(match name.as_str() {
+                "point" => G::Point,
+                "offer" => G::Offer,
+                "angry" => G::Angry,
+                "storm" => G::StormOff,
+                _ => G::Happy,
+            });
+            *done = true;
+        }
+        return;
+    }
     match shot_scene().as_deref() {
         Some("wholesale") if t > 2.0 => {
             shop.0.wallet = 180;

@@ -115,6 +115,7 @@ pub fn decide(
         popup.show(lang.sold(p.sale.price, p.sale.tip));
         sfx.play(Cue::Sale, 0.8, 1.0);
         sfx.play(Cue::Happy(kind), 0.75, 1.0);
+        c.act(crate::customer::Gesture::Happy);
     } else {
         // müşteri ürünü bırakıp gider: rafa geri döner
         shop.0.put_back(c.order.wants);
@@ -125,10 +126,12 @@ pub fn decide(
             popup.show(lang.bounty(BOUNTY));
             sfx.play(Cue::Sale, 0.7, 1.3);
             sfx.play(Cue::Angry(kind), 0.8, 1.2);
+            c.act(crate::customer::Gesture::StormOff);
         } else {
             shop.0.lose_customer();
             sfx.play(Cue::Wrong, 0.6, 0.9);
             sfx.play(Cue::Angry(kind), 0.9, 0.9);
+            c.act(crate::customer::Gesture::StormOff);
         }
     }
     commands.entity(p.orb).despawn();

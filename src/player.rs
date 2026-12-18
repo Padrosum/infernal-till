@@ -36,6 +36,8 @@ pub struct Look {
     /// Yürürken artan, durunca sönen sallanma gücü.
     sway: f32,
     walked: f32,
+    /// Tezgâha inen yumruğun sarsıntısı (0..1), hızla söner.
+    pub shake: f32,
 }
 
 impl Default for Look {
@@ -47,6 +49,7 @@ impl Default for Look {
             stride: 0.0,
             sway: 0.0,
             walked: 0.0,
+            shake: 0.0,
         }
     }
 }
@@ -155,6 +158,7 @@ pub fn report_cursor(
 }
 
 pub fn look(
+    time: Res<Time>,
     motion: Res<AccumulatedMouseMotion>,
     cursor: Query<&CursorOptions, With<PrimaryWindow>>,
     mut look: ResMut<Look>,
@@ -171,11 +175,15 @@ pub fn look(
         // yürürken baş hafifçe iner kalkar ve yana yatar
         let phase = look.walked / STRIDE * std::f32::consts::PI;
         let bob = Vec3::Y * (phase.sin().abs() * 0.035 - 0.0175) * look.sway;
-        t.translation = look.pos + bob;
+        // yumruk sarsıntısı: kısa, sönen titreşim
+        let k = look.shake * look.shake;
+        let jolt = Vec3::new((time.elapsed_secs() * 61.0).sin(), (time.elapsed_secs() * 47.0).cos(), 0.0) * 0.018 * k;
+        look.shake = (look.shake - time.delta_secs() * 3.5).max(0.0);
+        t.translation = look.pos + bob + jolt;
         t.rotation = Quat::from_euler(
             EulerRot::YXZ,
             look.yaw,
-            look.pitch,
+            look.pitch + (time.elapsed_secs() * 53.0).sin() * 0.012 * k,
             phase.cos() * 0.006 * look.sway,
         );
     }
@@ -343,12 +351,14 @@ pub fn interact(
                                 popup.show(lang.sold(sale.price, sale.tip));
                                 sfx.play(Cue::Sale, 0.8, 1.0);
                                 sfx.play(Cue::Happy(order.kind), 0.75, 1.0);
+                                c.act(crate::customer::Gesture::Happy);
                             }
                             Payment::Orb { fake } => {
                                 // karar vermek için müşteri biraz daha bekler
                                 c.left = c.left.max(10.0);
                                 crate::orb::place(&mut commands, &kit, &mut c, sale, fake, None);
                                 speech.say(who, lang.pays_with_orb(roll).to_string(), 99.0);
+                                c.act(crate::customer::Gesture::Offer);
                                 sfx.play(Cue::PutBack, 0.7, 1.4);
                             }
                         }
@@ -360,6 +370,7 @@ pub fn interact(
                         let line = lang.haggle(order.kind, false, shop.0.roll(8));
                         speech.say(who, line, 3.5);
                         sfx.play(Cue::Angry(order.kind), 0.8, 1.0);
+                        c.act(crate::customer::Gesture::Angry);
                     }
                     Haggle::StormOff => {
                         c.step = Step::Leaving;
@@ -367,6 +378,7 @@ pub fn interact(
                         speech.say(who, line, 3.5);
                         sfx.play(Cue::Wrong, 0.6, 0.8);
                         sfx.play(Cue::Angry(order.kind), 0.9, 0.9);
+                        c.act(crate::customer::Gesture::StormOff);
                     }
                 }
             } else {
@@ -375,6 +387,7 @@ pub fn interact(
                 speech.say(lang.customer(c.order.kind), line, 3.0);
                 sfx.play(Cue::Wrong, 0.6, 1.0);
                 sfx.play(Cue::Angry(c.order.kind), 0.8, 1.0);
+                c.act(crate::customer::Gesture::Angry);
             }
         }
         _ => {}

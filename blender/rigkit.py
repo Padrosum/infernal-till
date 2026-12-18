@@ -31,6 +31,15 @@ ps2.limb = _limb_rec
 
 # Kola bağlı sayılan parçalar: kol, parmak, pençe, yumruk ve elde tutulanlar.
 ARM_PART = re.compile(r"^(arm|fng|cl-?\d|fist|handle|cleaver|femur|staff)")
+# Kanat parçaları (kemik, parmak, pençe, zar): WingL/WingR eklemine.
+WING_PART = re.compile(r"^(wbone|wb-?1|wf-?1|wclaw|wing)")
+# Alt çene ve alt dişler: Head'in altındaki Jaw eklemine.
+JAW_PART = re.compile(r"^(jaw$|tl\d)")
+
+
+def _verts(objects):
+    bpy.context.view_layer.update()
+    return [o.matrix_world @ v.co for o in objects for v in o.data.vertices]
 
 
 # ---------------------------------------------------------------- yardımcılar
@@ -88,7 +97,29 @@ def _centroid_x(ob):
 def rig(root, body_parts, head_parts, neck, jaw_parts=None, jaw_at=None, arms=True):
     """Body örgüsü, Head eklemi, isteğe bağlı Jaw ve ArmL/ArmR eklemleri.
     Kol parçaları adlarından tanınır (ARM_PART) ve ağırlık merkezinin
-    yanına göre sola/sağa ayrılır; eklem o yandaki en yüksek omuzdadır."""
+    yanına göre sola/sağa ayrılır; eklem o yandaki en yüksek omuzdadır.
+    Kanatlar (WING_PART) WingL/WingR eklemine, gövdeye en yakın noktadan;
+    alt çene (JAW_PART) verilmediyse adından bulunur, menteşe arka üst köşesinde."""
+    wings = {"L": [], "R": []}
+    keep = []
+    for ob in body_parts:
+        if ob is not None and WING_PART.match(ob.name):
+            wings["L" if _centroid_x(ob) < 0 else "R"].append(ob)
+        else:
+            keep.append(ob)
+    body_parts = keep
+    for side, parts in wings.items():
+        if not parts:
+            continue
+        at = min(_verts(parts), key=lambda v: abs(v.x))
+        pv = ps2.pivot(f"Wing{side}", at, root)
+        ps2.parent_keep(ps2.join(f"Wing{side}Mesh", parts), pv)
+    if jaw_parts is None:
+        jaw_parts = [o for o in head_parts if o is not None and JAW_PART.match(o.name)]
+        head_parts = [o for o in head_parts if o not in jaw_parts]
+        if jaw_parts:
+            vs = _verts(jaw_parts)
+            jaw_at = V((0, max(v.y for v in vs), max(v.z for v in vs)))
     if arms:
         sides = {"L": [], "R": []}
         rest = []
