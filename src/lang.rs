@@ -31,6 +31,8 @@ pub enum WholesaleText {
     BuyFive,
     Click,
     Open,
+    Upgrades,
+    BuyUpgrade,
 }
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Debug)]
@@ -208,6 +210,88 @@ impl Lang {
             (Lang::En, W::Click) => "Click: buy one",
             (Lang::Tr, W::Open) => "Dükkânı aç",
             (Lang::En, W::Open) => "Open shop",
+            (Lang::Tr, W::Upgrades) => "DÜKKÂNA KALICI",
+            (Lang::En, W::Upgrades) => "FOR THE SHOP, FOR GOOD",
+            (Lang::Tr, W::BuyUpgrade) => "Yükseltme al",
+            (Lang::En, W::BuyUpgrade) => "Buy upgrade",
+        }
+    }
+
+    pub fn upgrade(self, u: crate::rules::Upgrade) -> &'static str {
+        use crate::rules::Upgrade as U;
+        match (self, u) {
+            (Lang::Tr, U::Magnifier) => "Büyüteç",
+            (Lang::En, U::Magnifier) => "Magnifier",
+            (Lang::Tr, U::Bell) => "Kapı zili",
+            (Lang::En, U::Bell) => "Door bell",
+            (Lang::Tr, U::Incense) => "Sabır tütsüsü",
+            (Lang::En, U::Incense) => "Patience incense",
+            (Lang::Tr, U::Lantern) => "Kapı feneri",
+            (Lang::En, U::Lantern) => "Door lantern",
+        }
+    }
+
+    pub fn upgrade_note(self, u: crate::rules::Upgrade) -> &'static str {
+        use crate::rules::Upgrade as U;
+        match (self, u) {
+            (Lang::Tr, U::Magnifier) => "Sahte kürenin kusurunu söyler",
+            (Lang::En, U::Magnifier) => "Names a fake orb's flaw",
+            (Lang::Tr, U::Bell) => "Hırsız imp daha uzun oyalanır",
+            (Lang::En, U::Bell) => "The thief imp dawdles longer",
+            (Lang::Tr, U::Incense) => "Müşterilerin sabrı artar",
+            (Lang::En, U::Incense) => "Customers wait longer",
+            (Lang::Tr, U::Lantern) => "Müşteriler daha sık gelir",
+            (Lang::En, U::Lantern) => "Customers come more often",
+        }
+    }
+
+    pub fn owned(self) -> &'static str {
+        match self {
+            Lang::Tr => "SENDE",
+            Lang::En => "OWNED",
+        }
+    }
+
+    /// Çoklu sipariş: istek cümlesinin sonuna ikinci ürün eklenir (tırnak içinde).
+    pub fn and_also(self, ask: &str, extra: Product) -> String {
+        let add = match self {
+            Lang::Tr => format!(" Bir de {} lazım.", self.product(extra)),
+            Lang::En => format!(" And one {} too.", self.product(extra)),
+        };
+        match ask.strip_suffix('"') {
+            Some(body) => format!("{body}{add}\""),
+            None => format!("{ask}{add}"),
+        }
+    }
+
+    /// Çoklu siparişte ilk kalem bırakıldı.
+    pub fn one_more(self, next: Product) -> String {
+        match self {
+            Lang::Tr => format!("Tezgâhta · şimdi {}", self.product(next)),
+            Lang::En => format!("On the counter · now {}", self.product(next)),
+        }
+    }
+
+    /// Büyüteçle muayene.
+    pub fn magnifier(self, fake: Option<crate::rules::Flaw>) -> String {
+        use crate::rules::Flaw as F;
+        let tr = match fake {
+            None => "Büyüteç: temiz, gerçek ruh",
+            Some(F::Color) => "Büyüteç: ışığı bayat yeşil, sahte",
+            Some(F::Crack) => "Büyüteç: kabuğu çatlak, sahte",
+            Some(F::Stamp) => "Büyüteç: LİMBO damgalı, sahte",
+            Some(F::Flicker) => "Büyüteç: ışığı titriyor, sahte",
+        };
+        let en = match fake {
+            None => "Magnifier: clean, a real soul",
+            Some(F::Color) => "Magnifier: stale green light, fake",
+            Some(F::Crack) => "Magnifier: cracked shell, fake",
+            Some(F::Stamp) => "Magnifier: LIMBO stamp, fake",
+            Some(F::Flicker) => "Magnifier: flickering light, fake",
+        };
+        match self {
+            Lang::Tr => tr.to_string(),
+            Lang::En => en.to_string(),
         }
     }
 

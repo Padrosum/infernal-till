@@ -16,7 +16,6 @@ const ESCAPE: Vec3 = Vec3::new(-4.5, 2.6, -7.0);
 const SPEED: f32 = 2.6;
 const SCALE: f32 = 0.55;
 /// Kaçmadan önce yığının başında oyalandığı süre.
-const GRAB_TIME: f32 = 4.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -110,7 +109,7 @@ pub fn run(
             }
             Step::Grabbing => {
                 t.translation = th.spot + Vec3::Y * bob;
-                if th.timer >= GRAB_TIME || !open {
+                if th.timer >= shop.0.thief_grab() || !open {
                     let n = if open { shop.0.steal(th.target) } else { 0 };
                     if n > 0 {
                         popup.show(lang.stolen(n, th.target));

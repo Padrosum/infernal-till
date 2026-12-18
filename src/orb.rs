@@ -86,6 +86,9 @@ pub fn decide(
         && let Ok((mut orb, mut t)) = orbs.get_mut(p.orb)
     {
         orb.inspecting = !orb.inspecting;
+        if orb.inspecting && shop.0.has(crate::rules::Upgrade::Magnifier) {
+            popup.show(lang.magnifier(p.fake));
+        }
         if orb.inspecting {
             if let Ok(cam) = camera.single() {
                 commands.entity(p.orb).insert(ChildOf(cam));
@@ -119,6 +122,9 @@ pub fn decide(
     } else {
         // müşteri ürünü bırakıp gider: rafa geri döner
         shop.0.put_back(c.order.wants);
+        if let Some(x) = c.order.extra {
+            shop.0.put_back(x);
+        }
         let fake = p.fake.is_some();
         speech.say(who, lang.rejected(kind, fake, roll), 3.5);
         if fake {

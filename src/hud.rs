@@ -566,8 +566,37 @@ fn spawn_wholesale(commands: &mut Commands, ui: &Ui, display: &Handle<Font>, pla
         cards.push(card);
     }
     let grid = commands
-        .spawn(Node { width: Val::Px(728.0), flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(16.0), row_gap: Val::Px(16.0), ..row(16.0) })
+        .spawn(Node { width: Val::Px(728.0), flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(16.0), row_gap: Val::Px(12.0), ..row(16.0) })
         .add_children(&cards)
+        .id();
+    // yükseltmeler: bir kez alınır; 7, 8, 9, 0
+    let mut ups = Vec::new();
+    for (i, key) in ["7", "8", "9", "0"].into_iter().enumerate() {
+        ups.push(
+            commands
+                .spawn((
+                    Node { width: Val::Px(170.0), min_height: Val::Px(120.0), padding: UiRect::all(Val::Px(12.0)), ..column(4.0) },
+                    UpgradeCard(i),
+                    RelativeCursorPosition::default(),
+                    Outline::new(Val::Px(2.0), Val::Px(0.0), Color::NONE),
+                    children![
+                        bg(plank, 14.0),
+                        (
+                            Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..row(0.0) },
+                            children![keycap(key), (Text::new(""), font(display, 22.0), TextColor(EMBER), UpgradePrice(i))],
+                        ),
+                        (Text::new(""), font(&ui.bold, 16.0), TextColor(BONE), UpgradeName(i)),
+                        (Text::new(""), font(&ui.regular, 13.0), TextColor(BONE.with_alpha(0.75)), UpgradeNote(i)),
+                    ],
+                ))
+                .id(),
+        );
+    }
+    let up_title = commands.spawn(wtext(W::Upgrades, &ui.bold, 14.0, BONE.with_alpha(0.7))).id();
+    let up_row = commands.spawn(row(16.0)).add_children(&ups).id();
+    let upgrades = commands
+        .spawn(Node { width: Val::Px(728.0), ..column(6.0) })
+        .add_children(&[up_title, up_row])
         .id();
     let header = commands
         .spawn((
@@ -592,6 +621,7 @@ fn spawn_wholesale(commands: &mut Commands, ui: &Ui, display: &Handle<Font>, pla
             children![
                 (row(8.0), children![keycap("1-6"), verb(W::BuyOne)]),
                 (row(8.0), children![keycap("Shift"), verb(W::BuyFive)]),
+                (row(8.0), children![keycap("7-0"), verb(W::BuyUpgrade)]),
                 (row(8.0), children![verb(W::Click)]),
                 (row(8.0), children![keycap("Enter"), verb(W::Open)]),
             ],
@@ -606,14 +636,14 @@ fn spawn_wholesale(commands: &mut Commands, ui: &Ui, display: &Handle<Font>, pla
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                row_gap: Val::Px(20.0),
+                row_gap: Val::Px(14.0),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.03, 0.01, 0.0, 0.86)),
             Visibility::Hidden,
             WholesaleBox,
         ))
-        .add_children(&[header, grid, footer]);
+        .add_children(&[header, grid, upgrades, footer]);
 }
 
 #[derive(Component)]
@@ -631,6 +661,15 @@ pub struct CardName(usize);
 pub struct CardIcon(usize);
 #[derive(Component)]
 pub struct Till;
+/// Yükseltme kartı; `Upgrade::ALL[i]`.
+#[derive(Component)]
+pub struct UpgradeCard(pub usize);
+#[derive(Component)]
+pub struct UpgradePrice(usize);
+#[derive(Component)]
+pub struct UpgradeName(usize);
+#[derive(Component)]
+pub struct UpgradeNote(usize);
 
 /// Toptancı ekranının görünürlüğü ve kartları.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -647,9 +686,13 @@ pub fn wholesale_view(
         Query<(&CardPrice, &mut Text, &mut TextColor)>,
         Query<(&CardName, &mut Text)>,
         Single<&mut Text, With<Till>>,
+        Query<(&UpgradePrice, &mut Text, &mut TextColor)>,
+        Query<(&UpgradeName, &mut Text)>,
+        Query<(&UpgradeNote, &mut Text)>,
     )>,
     mut icons: Query<(&CardIcon, &mut ImageNode)>,
-    mut cards: Query<(&Card, &RelativeCursorPosition, &mut Outline)>,
+    mut cards: Query<(&Card, &RelativeCursorPosition, &mut Outline), Without<UpgradeCard>>,
+    mut up_cards: Query<(&UpgradeCard, &RelativeCursorPosition, &mut Outline), Without<Card>>,
 ) {
     let on = *screen == crate::menu::Screen::Playing && day_over.0.is_some() && wholesale.0;
     show(&mut root, on);
@@ -691,6 +734,29 @@ pub fn wholesale_view(
     for (c, cursor, mut outline) in &mut cards {
         // odak çerçevesi kemik: akkor yalnız paraya ayrılmış
         let want = if cursor.cursor_over() && afford(c.0) { BONE } else { Color::NONE };
+        if outline.color != want {
+            outline.color = want;
+        }
+    }
+    let up = |i: usize| crate::rules::Upgrade::ALL[i];
+    let can_buy = |i: usize| !s.has(up(i)) && s.wallet >= up(i).cost();
+    for (c, mut t, mut color) in &mut texts.p5() {
+        if s.has(up(c.0)) {
+            color.0 = BONE;
+            set(&mut t, lang.owned().to_string());
+        } else {
+            color.0 = if can_buy(c.0) { EMBER } else { EMBER.with_alpha(0.35) };
+            set(&mut t, up(c.0).cost().to_string());
+        }
+    }
+    for (c, mut t) in &mut texts.p6() {
+        set(&mut t, lang.upgrade(up(c.0)).to_string());
+    }
+    for (c, mut t) in &mut texts.p7() {
+        set(&mut t, lang.upgrade_note(up(c.0)).to_string());
+    }
+    for (c, cursor, mut outline) in &mut up_cards {
+        let want = if cursor.cursor_over() && can_buy(c.0) { BONE } else { Color::NONE };
         if outline.color != want {
             outline.color = want;
         }
@@ -892,7 +958,7 @@ pub fn update(
                     Ok(c) if c.step == Step::Waiting => {
                         color.0 = EMBER;
                         let m = crate::rules::MARKUPS[c.markup];
-                        lang.offer(crate::rules::marked_up(c.order.wants.price(), m), m)
+                        lang.offer(crate::rules::marked_up(c.order.price(), m), m)
                     }
                     _ => String::new(),
                 },

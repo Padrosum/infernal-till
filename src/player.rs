@@ -314,8 +314,16 @@ pub fn interact(
             let Ok(mut c) = customers.get_mut(e) else {
                 return;
             };
-            if c.order.wants == p {
+            if c.order.accepts(p, c.given) {
                 let order = c.order;
+                // çoklu sipariş: ilk kalem tezgâha bırakılır, öbürü beklenir
+                if order.extra.is_some() && c.given.is_none() {
+                    c.given = Some(p);
+                    drop_held(&mut commands, &mut holding);
+                    popup.show(lang.one_more(order.remaining(c.given)));
+                    sfx.play(Cue::PutBack, 0.7, 1.1);
+                    return;
+                }
                 let markup = MARKUPS[c.markup];
                 let who = lang.customer(order.kind);
                 match shop.0.offer(&order, c.left, markup) {
@@ -374,6 +382,9 @@ pub fn interact(
                     }
                     Haggle::StormOff => {
                         c.step = Step::Leaving;
+                        if let Some(g) = c.given.take() {
+                            shop.0.put_back(g);
+                        }
                         let line = lang.walked_out(order.kind, order.wants, shop.0.roll(8));
                         speech.say(who, line, 3.5);
                         sfx.play(Cue::Wrong, 0.6, 0.8);
@@ -383,7 +394,7 @@ pub fn interact(
                 }
             } else {
                 c.left = (c.left - 4.0).max(0.5);
-                let line = lang.wrong(c.order.kind, c.order.wants, shop.0.roll(8));
+                let line = lang.wrong(c.order.kind, c.order.remaining(c.given), shop.0.roll(8));
                 speech.say(lang.customer(c.order.kind), line, 3.0);
                 sfx.play(Cue::Wrong, 0.6, 1.0);
                 sfx.play(Cue::Angry(c.order.kind), 0.8, 1.0);

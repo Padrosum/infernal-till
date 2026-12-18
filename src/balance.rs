@@ -71,27 +71,39 @@ fn back_shelf(p: Product) -> bool {
     )
 }
 
-/// Bir günü oynar; raporu döner.
+const DT: f32 = 0.05;
+/// Girişten kuyruk yerine yürüyüş.
+const QUEUE_WALK: f32 = 3.1;
+/// Kuyruktan tezgâha bir adım.
+const STEP_UP: f32 = 0.8;
+
+struct Guest {
+    order: Order,
+    left: f32,
+    /// Kalan yürüyüş (sn); 0 ise yerinde.
+    walk: f32,
+}
+
+/// Bir günü oynar; raporu döner. Zaman adımlı: müşteriler yürür, tezgâhta
+/// biri, arkasında en çok biri bekler; oyuncu tezgâhtakine hizmet eder.
 fn play_day(shop: &mut Shop, skill: Skill, dice: &mut Dice) -> DayReport {
     let thief = shop.thief_at();
     let mut thief_done = false;
-    let mut gap = 1.5;
+    let mut spawn = 1.5;
+    let mut line: Vec<Guest> = Vec::new();
+    // tezgâhtakine kalan hizmet süresi (None: henüz başlamadı)
+    let mut service: Option<f32> = None;
+    let mut busy = 0.0f32;
+    let shoo = if shop.has(Upgrade::Bell) { skill.shoo + (1.0 - skill.shoo) * 0.6 } else { skill.shoo };
+    let spot = if shop.has(Upgrade::Magnifier) { 1.0 - (1.0 - skill.spot_fake) * 0.3 } else { skill.spot_fake };
     loop {
-        // sonraki müşteri yola çıkana kadar
-        if let Some(r) = shop.tick(gap) {
+        if let Some(r) = shop.tick(DT) {
             return r;
         }
-        let order = shop.next_order();
-        if let Some(r) = shop.tick(WALK_IN) {
-            return r;
-        }
-        // hırsız bu müşteri sırasında gelirse oyuncu oyalanır
         if !thief_done && thief.is_some_and(|at| shop.time_left <= at) {
             thief_done = true;
-            if dice.unit() < skill.shoo {
-                if let Some(r) = shop.tick(1.5) {
-                    return r;
-                }
+            if dice.unit() < shoo {
+                busy += 1.5;
             } else {
                 let full: Vec<Product> = Product::ALL
                     .into_iter()
@@ -103,58 +115,109 @@ fn play_day(shop: &mut Shop, skill: Skill, dice: &mut Dice) -> DayReport {
                 }
             }
         }
-        let mut left = order.patience;
-        let reach = skill.serve + if back_shelf(order.wants) { 1.5 } else { 0.0 };
-        let mut spent = reach;
-        if dice.unit() < skill.mistake {
-            // yanlış ürün: sabır 4 sn yanar, düzeltmek bir tur daha
-            left -= 4.0;
-            spent += reach;
+        if line.len() < 2 {
+            spawn -= DT;
+            if spawn <= 0.0 {
+                let order = shop.next_order();
+                let walk = if line.is_empty() { WALK_IN } else { QUEUE_WALK };
+                line.push(Guest { order, left: order.patience, walk });
+                spawn = shop.next_gap();
+            }
         }
-        let in_stock = shop.stock[order.wants.index()] > 0;
-        if !in_stock || spent >= left {
-            let wait = left.max(0.0).min(spent.max(2.0));
-            if let Some(r) = shop.tick(wait) {
-                return r;
-            }
-            shop.lose_customer();
-        } else {
-            if let Some(r) = shop.tick(spent) {
-                return r;
-            }
-            left -= spent;
-            shop.take(order.wants);
-            let markup = if shop.tolerance(order.kind) > skill.haggle_above {
-                25
+        for (i, g) in line.iter_mut().enumerate() {
+            if g.walk > 0.0 {
+                g.walk -= DT;
             } else {
-                0
-            };
-            let mut deal = shop.offer(&order, left, markup);
-            if deal == Haggle::Refuse {
-                left -= 5.0;
-                deal = shop.offer(&order, left, 0);
-            }
-            match deal {
-                Haggle::Accept(sale) => match shop.payment(order.kind) {
-                    Payment::Coins => shop.credit(sale, false),
-                    Payment::Orb { fake } => {
-                        if let Some(r) = shop.tick(2.0) {
-                            return r;
-                        }
-                        match fake {
-                            Some(_) if dice.unit() < skill.spot_fake => shop.catch_fake(),
-                            Some(_) => shop.credit(sale, true),
-                            None if dice.unit() < 0.03 => shop.lose_customer(),
-                            None => shop.credit(sale, false),
-                        }
-                    }
-                },
-                Haggle::StormOff => {}
-                Haggle::Refuse => shop.put_back(order.wants),
+                g.left -= DT * if i == 0 { 1.0 } else { QUEUE_PATIENCE_RATE };
             }
         }
-        // müşteri çıkışa yürürken sıradaki yola çıkar
-        gap = shop.next_gap();
+        // sabrı biten gider
+        let mut k = 0;
+        while k < line.len() {
+            if line[k].left <= 0.0 {
+                shop.lose_customer();
+                line.remove(k);
+                if k == 0 {
+                    service = None;
+                    if let Some(g) = line.first_mut() {
+                        g.walk = g.walk.max(0.0) + STEP_UP;
+                    }
+                }
+            } else {
+                k += 1;
+            }
+        }
+        let Some(g) = line.first_mut() else { continue };
+        if g.walk > 0.0 {
+            continue;
+        }
+        if busy > 0.0 {
+            busy -= DT;
+            continue;
+        }
+        let o = g.order;
+        let items = [Some(o.wants), o.extra];
+        let in_stock = items.iter().flatten().all(|p| {
+            let need = items.iter().flatten().filter(|q| *q == p).count() as u32;
+            shop.stock[p.index()] >= need
+        });
+        if !in_stock {
+            // veremeyeceği ürünü bekleyen müşteri sabrı bitince gider
+            continue;
+        }
+        let left = match service {
+            None => {
+                let mut t = 0.0;
+                for p in items.iter().flatten() {
+                    let reach = skill.serve + if back_shelf(*p) { 1.5 } else { 0.0 };
+                    t += reach;
+                    if dice.unit() < skill.mistake {
+                        g.left -= 4.0;
+                        t += reach;
+                    }
+                }
+                t
+            }
+            Some(t) => t - DT,
+        };
+        service = Some(left);
+        if left > 0.0 {
+            continue;
+        }
+        // teslim ve ödeme
+        service = None;
+        let g = line.remove(0);
+        if let Some(next) = line.first_mut() {
+            next.walk = next.walk.max(0.0) + STEP_UP;
+        }
+        for p in items.iter().flatten() {
+            shop.take(*p);
+        }
+        let markup = if shop.tolerance(o.kind) > skill.haggle_above { 25 } else { 0 };
+        let mut deal = shop.offer(&o, g.left, markup);
+        if deal == Haggle::Refuse {
+            deal = shop.offer(&o, g.left - 5.0, 0);
+        }
+        match deal {
+            Haggle::Accept(sale) => match shop.payment(o.kind) {
+                Payment::Coins => shop.credit(sale, false),
+                Payment::Orb { fake } => {
+                    busy += 2.0;
+                    match fake {
+                        Some(_) if dice.unit() < spot => shop.catch_fake(),
+                        Some(_) => shop.credit(sale, true),
+                        None if dice.unit() < 0.03 => shop.lose_customer(),
+                        None => shop.credit(sale, false),
+                    }
+                }
+            },
+            Haggle::StormOff => {}
+            Haggle::Refuse => {
+                for p in items.iter().flatten() {
+                    shop.put_back(*p);
+                }
+            }
+        }
     }
 }
 
@@ -187,6 +250,12 @@ pub fn career(seed: u64, skill: Skill, max_days: u32) -> (u32, Vec<DayReport>) {
             return (shop.day, reports);
         }
         restock(&mut shop, START_STOCK + 1);
+        // stok tamamlandıktan sonra artan parayla yükseltme
+        for u in [Upgrade::Incense, Upgrade::Lantern, Upgrade::Magnifier, Upgrade::Bell] {
+            if shop.wallet >= u.cost() + 60 {
+                shop.buy_upgrade(u);
+            }
+        }
         shop.start_next_day();
     }
 }

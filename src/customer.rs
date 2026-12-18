@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 
 use crate::lang::Lang;
-use crate::rules::{CustomerKind, Order};
+use crate::rules::{CustomerKind, Order, Product};
 use crate::sound::{Cue, Sfx};
 use crate::world::{Kit, SERVE_SPOT};
 use crate::{DayOver, ShopRes, Speech};
@@ -12,9 +12,16 @@ use crate::{DayOver, ShopRes, Speech};
 const ENTRY: Vec3 = Vec3::new(0.6, 0.0, -10.0);
 const EXIT: Vec3 = Vec3::new(7.0, 0.0, -9.0);
 const WALK_SPEED: f32 = 2.1;
+/// Kuyrukta bekleme yeri: tezgâhtakinin arkasında, görünsün diye biraz yanda.
+const QUEUE_SPOT: Vec3 = Vec3::new(1.45, 0.0, -3.7);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
+    /// Kuyruk yerine yürüyor.
+    ToQueue,
+    /// Tezgâh dolu, arkada bekliyor (sabrı yarı hızla azalır).
+    Queued,
+    /// Tezgâha yürüyor.
     Arriving,
     Waiting,
     /// Ürünü aldı, tezgâhtaki ruh küresinin kabulünü bekliyor.
@@ -70,6 +77,8 @@ pub struct Customer {
     pub pending: Option<Pending>,
     /// Süren hareket ve başlangıcından beri geçen süre.
     pub gesture: Option<(Gesture, f32)>,
+    /// Çoklu siparişte tezgâha bırakılmış ilk kalem.
+    pub given: Option<Product>,
     phase: f32,
     /// Son ayak sesinden beri yürünen yol.
     stride: f32,
@@ -141,15 +150,16 @@ fn facing(dir: Vec3) -> Quat {
     Transform::IDENTITY.looking_to(-dir, Vec3::Y).rotation
 }
 
-fn spawn_customer(commands: &mut Commands, kit: &Kit, order: Order, phase: f32) {
+fn spawn_customer(commands: &mut Commands, kit: &Kit, order: Order, phase: f32, step: Step) {
     commands.spawn((
         Customer {
             order,
             left: order.patience,
-            step: Step::Arriving,
+            step,
             markup: 0,
             pending: None,
             gesture: None,
+            given: None,
             phase,
             stride: 0.0,
         },
@@ -201,21 +211,28 @@ pub fn flow(
         .unwrap_or(crate::world::EYE);
     let dt = time.delta_secs();
     let open = shop.0.open() && day_over.0.is_none() && !story.telling();
-    // tezgâh boşalınca (önceki müşteri çıkışa yürürken) sıradaki yola çıkar
-    let counter_free = customers.iter().all(|(_, c, _)| c.step == Step::Leaving);
-    if open && counter_free {
+    // tezgâhta biri, arkasında en çok biri: yer varsa sıradaki yola çıkar
+    let at_counter = |s: Step| matches!(s, Step::Arriving | Step::Waiting | Step::Paying);
+    let counter_taken = customers.iter().any(|(_, c, _)| at_counter(c.step));
+    let present = customers.iter().filter(|(_, c, _)| c.step != Step::Leaving).count();
+    // tezgâh boşaldıysa kuyruktaki öne geçer
+    if !counter_taken
+        && let Some((_, mut c, _)) = customers
+            .iter_mut()
+            .find(|(_, c, _)| matches!(c.step, Step::Queued | Step::ToQueue))
+    {
+        c.step = Step::Arriving;
+    }
+    if open && present < 2 {
         queue.wait -= dt;
         if queue.wait <= 0.0 {
             let mut order = shop.0.next_order();
             if let Some(kind) = shot.forced_kind() {
                 // çekimde istenen tip (varsayılan: referans görseldeki kızıl iblis)
-                order = Order {
-                    kind,
-                    wants: crate::rules::Product::SoulJar,
-                    patience: kind.patience(),
-                };
+                order = Order::single(kind, crate::rules::Product::SoulJar, kind.patience());
             }
-            spawn_customer(&mut commands, &kit, order, time.elapsed_secs());
+            let step = if counter_taken || present > 0 { Step::ToQueue } else { Step::Arriving };
+            spawn_customer(&mut commands, &kit, order, time.elapsed_secs(), step);
             queue.wait = shop.0.next_gap();
         }
     }
@@ -235,7 +252,7 @@ pub fn flow(
             c.gesture = (now < g.duration()).then_some((g, now));
         }
         // yürüyen müşterinin ağır adımları; uzaktan kısık
-        if !matches!(c.step, Step::Waiting | Step::Paying) {
+        if !matches!(c.step, Step::Waiting | Step::Paying | Step::Queued) {
             c.stride += WALK_SPEED * dt;
             if c.stride >= 0.8 {
                 c.stride -= 0.8;
@@ -255,14 +272,36 @@ pub fn flow(
             }
         }
         match c.step {
+            Step::ToQueue => {
+                if walk(&mut t, QUEUE_SPOT, dt) {
+                    c.step = Step::Queued;
+                    t.rotation = Quat::IDENTITY;
+                }
+            }
+            Step::Queued => {
+                c.left -= dt * crate::rules::QUEUE_PATIENCE_RATE;
+                if c.left <= 0.0 || !open {
+                    c.step = Step::Leaving;
+                    if open {
+                        // kuyrukta beklemekten bıktı: söylenmeden gider
+                        c.act(Gesture::StormOff);
+                        shop.0.lose_customer();
+                        sfx.play(Cue::Angry(c.order.kind), 0.5, 0.9);
+                    }
+                }
+            }
             Step::Arriving => {
                 if walk(&mut t, SERVE_SPOT, dt) {
                     c.step = Step::Waiting;
                     c.act(Gesture::Point);
                     t.rotation = Quat::IDENTITY;
+                    let ask = lang.ask(c.order.kind, c.order.wants, shop.0.roll(8));
                     speech.say(
                         lang.customer(c.order.kind),
-                        lang.ask(c.order.kind, c.order.wants, shop.0.roll(8)),
+                        match c.order.extra {
+                            Some(x) => lang.and_also(&ask, x),
+                            None => ask,
+                        },
                         99.0,
                     );
                     sfx.play(Cue::Ask(c.order.kind), 0.8, 1.0);
@@ -272,6 +311,10 @@ pub fn flow(
                 c.left -= dt;
                 if c.left <= 0.0 || !open {
                     c.step = Step::Leaving;
+                    // tezgâha bırakılan ilk kalem rafa döner
+                    if let Some(g) = c.given.take() {
+                        shop.0.put_back(g);
+                    }
                     if open {
                         c.act(Gesture::StormOff);
                         shop.0.lose_customer();
@@ -460,7 +503,7 @@ pub fn animate(
             let kind = c.order.kind;
             Pose {
                 phase: t + c.phase,
-                moving: !matches!(c.step, Step::Waiting | Step::Paying),
+                moving: !matches!(c.step, Step::Waiting | Step::Paying | Step::Queued),
                 rush: 1.0 - (c.left / c.order.patience).clamp(0.0, 1.0),
                 talking: talking(&speech, lang.customer(kind)),
                 has_jaw: matches!(

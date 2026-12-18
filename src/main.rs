@@ -310,6 +310,7 @@ fn clock(
     story: Res<story::Story>,
     mouse: Res<ButtonInput<MouseButton>>,
     cards: Query<(&hud::Card, &bevy::ui::RelativeCursorPosition)>,
+    up_cards: Query<(&hud::UpgradeCard, &bevy::ui::RelativeCursorPosition)>,
     mut save: ResMut<save::SaveFile>,
 ) {
     if over.0.is_some() {
@@ -342,6 +343,18 @@ fn clock(
                         0.6,
                         if ok { 1.2 } else { 1.0 },
                     );
+                }
+            }
+            // yükseltmeler: 7 8 9 0 ya da karta tık
+            const UP_KEYS: [KeyCode; 4] = [KeyCode::Digit7, KeyCode::Digit8, KeyCode::Digit9, KeyCode::Digit0];
+            let up_clicked = mouse
+                .just_pressed(MouseButton::Left)
+                .then(|| up_cards.iter().find(|(_, r)| r.cursor_over()).map(|(c, _)| c.0))
+                .flatten();
+            for (i, key) in UP_KEYS.into_iter().enumerate() {
+                if keys.just_pressed(key) || up_clicked == Some(i) {
+                    let ok = shop.0.buy_upgrade(rules::Upgrade::ALL[i]);
+                    sfx.play(if ok { sound::Cue::DayEnd } else { sound::Cue::Wrong }, 0.6, if ok { 1.6 } else { 1.0 });
                 }
             }
             if enter {
@@ -522,12 +535,14 @@ fn shot_capture(mut commands: Commands, time: Res<Time>, mut shot: ResMut<Shot>)
         return;
     };
     let t = time.elapsed_secs();
-    if shot.stage == 0 && t > 7.0 {
+    // `INFERNAL_SHOT_TIME=12`: çekim anı (varsayılan 7 sn)
+    let at: f32 = std::env::var("INFERNAL_SHOT_TIME").ok().and_then(|v| v.parse().ok()).unwrap_or(7.0);
+    if shot.stage == 0 && t > at {
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path));
         shot.stage = 1;
-    } else if shot.stage == 1 && t > 8.5 {
+    } else if shot.stage == 1 && t > at + 1.5 {
         commands.write_message(AppExit::Success);
         shot.stage = 2;
     }

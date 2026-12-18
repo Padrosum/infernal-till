@@ -135,8 +135,86 @@ impl CustomerKind {
 pub struct Order {
     pub kind: CustomerKind,
     pub wants: Product,
+    /// Çoklu siparişte ikinci ürün (3. günden itibaren).
+    pub extra: Option<Product>,
     pub patience: f32,
 }
+
+impl Order {
+    pub fn single(kind: CustomerKind, wants: Product, patience: f32) -> Self {
+        Order { kind, wants, extra: None, patience }
+    }
+
+    /// Etiket fiyatlarının toplamı.
+    pub fn price(&self) -> u32 {
+        self.wants.price() + self.extra.map_or(0, Product::price)
+    }
+
+    /// Bu ürün siparişte henüz verilmemiş bir kalem mi. `given`: önceden
+    /// verilen kalem (çoklu siparişte ilk teslim).
+    pub fn accepts(&self, p: Product, given: Option<Product>) -> bool {
+        match (self.extra, given) {
+            (None, _) => p == self.wants,
+            (Some(x), None) => p == self.wants || p == x,
+            (Some(x), Some(g)) => p == if g == self.wants { x } else { self.wants },
+        }
+    }
+
+    /// Henüz verilmemiş (ya da tek) kalem.
+    pub fn remaining(&self, given: Option<Product>) -> Product {
+        match (self.extra, given) {
+            (Some(x), Some(g)) if g == self.wants => x,
+            _ => self.wants,
+        }
+    }
+
+    pub fn items(&self) -> u32 {
+        1 + u32::from(self.extra.is_some())
+    }
+}
+
+/// Dükkân yükseltmeleri: gece toptancısından bir kez alınır, kalıcıdır.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Upgrade {
+    /// Muayenede sahte kürenin kusuru yazıyla görünür.
+    Magnifier,
+    /// Kapı zili: hırsız imp tezgâhta daha uzun oyalanır.
+    Bell,
+    /// Sabır tütsüsü: müşterilerin sabrı artar.
+    Incense,
+    /// Kapı feneri: müşteriler daha sık gelir.
+    Lantern,
+}
+
+impl Upgrade {
+    pub const ALL: [Upgrade; 4] = [Upgrade::Magnifier, Upgrade::Bell, Upgrade::Incense, Upgrade::Lantern];
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|u| *u == self).unwrap_or(0)
+    }
+
+    pub fn cost(self) -> u32 {
+        match self {
+            Upgrade::Magnifier => UPGRADE_COST[0],
+            Upgrade::Bell => UPGRADE_COST[1],
+            Upgrade::Incense => UPGRADE_COST[2],
+            Upgrade::Lantern => UPGRADE_COST[3],
+        }
+    }
+}
+
+/// Yükseltme fiyatları (`Upgrade::ALL` sırası).
+pub const UPGRADE_COST: [u32; 4] = [120, 90, 180, 220];
+/// Tütsünün sabır çarpanı.
+pub const INCENSE_PATIENCE: f32 = 1.25;
+/// Fenerle müşteri arası bekleme çarpanı.
+pub const LANTERN_GAP: f32 = 0.55;
+/// Hırsızın tezgâhta oyalanması: zilsiz ve zilli.
+pub const THIEF_GRAB: [f32; 2] = [4.0, 7.0];
+/// Çoklu sipariş olasılığı (3. günden itibaren; obur iki katı ister).
+pub const MULTI_CHANCE: f32 = 0.18;
+/// Kuyrukta beklerken sabır bu hızla azalır.
+pub const QUEUE_PATIENCE_RATE: f32 = 0.5;
 
 /// Bir satışın sonucu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,9 +329,9 @@ pub fn quota_for(day: u32) -> u32 {
 }
 
 /// İlk günün kotası.
-pub const QUOTA_BASE: u32 = 200;
+pub const QUOTA_BASE: u32 = 260;
 /// Her gün kotaya eklenen.
-pub const QUOTA_STEP: u32 = 40;
+pub const QUOTA_STEP: u32 = 85;
 /// Hikâye bittikten sonra her gün ayrıca eklenen.
 pub const QUOTA_LATE: u32 = 80;
 /// Hikâyenin gün başı konuşmaları bu güne kadar.
@@ -279,6 +357,8 @@ pub struct Shop {
     pub bounty: u32,
     /// Kızıl Ay günü: müşteriler telaşlı (sabır az), zamma kolay razı, sahte ruh bol.
     pub blood_moon: bool,
+    /// Alınan yükseltmeler (`Upgrade::ALL` sırası).
+    pub upgrades: [bool; 4],
     rng: u64,
     last: Option<(CustomerKind, Product)>,
 }
@@ -298,6 +378,7 @@ impl Shop {
             stolen: 0,
             bounty: 0,
             blood_moon: false,
+            upgrades: [false; 4],
             rng: splitmix(seed) | 1,
             last: None,
         }
@@ -341,8 +422,23 @@ impl Shop {
             .collect();
         let wants = Product::ALL[self.pick(&weights)];
         self.last = Some((kind, wants));
-        let rush = if self.blood_moon { BLOOD_MOON_PATIENCE } else { 1.0 };
-        Order { kind, wants, patience: kind.patience() * rush }
+        let mut patience = kind.patience();
+        if self.blood_moon {
+            patience *= BLOOD_MOON_PATIENCE;
+        }
+        if self.has(Upgrade::Incense) {
+            patience *= INCENSE_PATIENCE;
+        }
+        let chance = if kind == CustomerKind::Glutton { MULTI_CHANCE * 2.0 } else { MULTI_CHANCE };
+        let extra = (self.day >= 3 && self.unit() < chance).then(|| {
+            let w: Vec<u32> = Product::ALL.iter().map(|p| if *p == wants { 1 } else { 3 }).collect();
+            Product::ALL[self.pick(&w)]
+        });
+        if extra.is_some() {
+            // iki ürün: biraz daha bekler
+            patience += 6.0;
+        }
+        Order { kind, wants, extra, patience }
     }
 
     /// 0..n arası rastgele sayı (replik seçimi gibi işler için).
@@ -350,9 +446,29 @@ impl Shop {
         (self.next() % n.max(1) as u64) as usize
     }
 
-    /// Bir sonraki müşteriye kadar bekleme (sn), 2–6 arası.
+    /// Bir sonraki müşteriye kadar bekleme (sn), 2–6 arası (fenerle daha kısa).
     pub fn next_gap(&mut self) -> f32 {
-        2.0 + (self.next() % 400) as f32 / 100.0
+        let gap = 2.0 + (self.next() % 400) as f32 / 100.0;
+        if self.has(Upgrade::Lantern) { gap * LANTERN_GAP } else { gap }
+    }
+
+    pub fn has(&self, u: Upgrade) -> bool {
+        self.upgrades[u.index()]
+    }
+
+    /// Yükseltme satın al; zaten varsa ya da para yetmezse `false`.
+    pub fn buy_upgrade(&mut self, u: Upgrade) -> bool {
+        if self.has(u) || self.wallet < u.cost() {
+            return false;
+        }
+        self.wallet -= u.cost();
+        self.upgrades[u.index()] = true;
+        true
+    }
+
+    /// Hırsızın tezgâhta oyalanma süresi.
+    pub fn thief_grab(&self) -> f32 {
+        THIEF_GRAB[usize::from(self.has(Upgrade::Bell))]
     }
 
     /// Doğru ürün verildi. Sabrın yarısı dolmadan teslimde %20 bahşiş.
@@ -363,7 +479,7 @@ impl Shop {
     }
 
     fn list_sale(order: &Order, left: f32) -> Sale {
-        let price = order.wants.price();
+        let price = order.price();
         let tip = if left > order.patience * 0.5 { price / 5 } else { 0 };
         Sale { price, tip }
     }
@@ -450,7 +566,7 @@ impl Shop {
         let steps = (markup / 25) as i32;
         let chance = self.tolerance(order.kind).powi(steps);
         if self.unit() < chance {
-            return Haggle::Accept(Sale { price: marked_up(order.wants.price(), markup), tip: 0 });
+            return Haggle::Accept(Sale { price: marked_up(order.price(), markup), tip: 0 });
         }
         if markup >= 100 && self.unit() < 0.5 {
             self.lose_customer();
@@ -555,7 +671,7 @@ impl Shop {
             .last
             .map_or("-".to_string(), |(k, p)| format!("{},{}", k.index(), p.index()));
         format!(
-            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nmoon={}\nrng={}\nlast={last}\n",
+            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nmoon={}\nupgrades={}\nrng={}\nlast={last}\n",
             match phase {
                 SavePhase::Morning => "morning",
                 SavePhase::Night => "night",
@@ -565,6 +681,7 @@ impl Shop {
             self.strikes,
             stock.join(","),
             u8::from(self.blood_moon),
+            self.upgrades.iter().map(|u| if *u { '1' } else { '0' }).collect::<String>(),
             self.rng,
         )
     }
@@ -598,6 +715,14 @@ impl Shop {
                     shop.stock = v.try_into().ok()?;
                 }
                 "moon" => shop.blood_moon = value == "1",
+                "upgrades" => {
+                    if value.len() != 4 || !value.chars().all(|c| c == '0' || c == '1') {
+                        return None;
+                    }
+                    for (i, c) in value.chars().enumerate() {
+                        shop.upgrades[i] = c == '1';
+                    }
+                }
                 "rng" => shop.rng = value.parse().ok().filter(|r| *r != 0)?,
                 "last" if value != "-" => {
                     let (k, p) = value.split_once(',')?;
@@ -631,11 +756,10 @@ mod tests {
 
     #[test]
     fn quota_grows() {
-        assert_eq!(quota_for(1), 200);
-        assert_eq!(quota_for(3), 280);
-        assert_eq!(quota_for(STORY_DAYS), 480);
+        assert_eq!(quota_for(1), QUOTA_BASE);
+        assert_eq!(quota_for(3), QUOTA_BASE + 2 * QUOTA_STEP);
         // hikâyeden sonra her gün daha sert artar
-        assert_eq!(quota_for(STORY_DAYS + 1) - quota_for(STORY_DAYS), 120);
+        assert_eq!(quota_for(STORY_DAYS + 1) - quota_for(STORY_DAYS), QUOTA_STEP + QUOTA_LATE);
     }
 
     #[test]
@@ -674,7 +798,7 @@ mod tests {
     #[test]
     fn fast_service_tips() {
         let mut shop = Shop::new(1);
-        let order = Order { kind: CustomerKind::RedDemon, wants: Product::SoulJar, patience: 16.0 };
+        let order = Order::single(CustomerKind::RedDemon, Product::SoulJar, 16.0);
         assert_eq!(shop.sell(&order, 15.0), Sale { price: 50, tip: 10 });
         assert_eq!(shop.sell(&order, 2.0), Sale { price: 50, tip: 0 });
         assert_eq!(shop.wallet, 110);
@@ -719,7 +843,7 @@ mod tests {
     fn haggling_depends_on_kind_and_markup() {
         let rate = |kind: CustomerKind, markup: u32| {
             let mut shop = Shop::new(11);
-            let order = Order { kind, wants: Product::CursedSkull, patience: 20.0 };
+            let order = Order::single(kind, Product::CursedSkull, 20.0);
             let mut paid = 0;
             let mut stormed = 0;
             for _ in 0..2000 {
@@ -748,21 +872,23 @@ mod tests {
 
     #[test]
     fn counterfeit_is_deducted_and_tribute_paid() {
+        let q = quota_for(1);
+        let tribute = q * TRIBUTE_PCT / 100;
         let mut shop = Shop::new(2);
-        shop.credit(Sale { price: 300, tip: 0 }, false);
+        shop.credit(Sale { price: q + 40, tip: 0 }, false);
         shop.credit(Sale { price: 100, tip: 0 }, true);
         let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
-        assert_eq!((r.earned, r.counterfeit), (300, 100));
+        assert_eq!((r.earned, r.counterfeit), (q + 40, 100));
         assert!(r.met());
-        assert_eq!(r.tribute, 100);
-        assert_eq!(shop.wallet, 200);
+        assert_eq!(r.tribute, tribute);
+        assert_eq!(shop.wallet, q + 40 - tribute);
         // sahte sayılmasaydı kota tutardı, sayılınca tutmaz
         let mut shop = Shop::new(2);
-        shop.credit(Sale { price: 150, tip: 0 }, false);
+        shop.credit(Sale { price: q - 50, tip: 0 }, false);
         shop.credit(Sale { price: 100, tip: 0 }, true);
         let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
         assert!(!r.met());
-        assert_eq!((r.strikes, r.tribute, shop.wallet), (1, 100, 50));
+        assert_eq!((r.strikes, r.tribute, shop.wallet), (1, tribute, q - 50 - tribute));
     }
 
     #[test]
@@ -832,6 +958,42 @@ mod tests {
     }
 
     #[test]
+    fn multi_orders_and_upgrades() {
+        let mut shop = Shop::new(12);
+        // ilk iki gün tek ürün
+        assert!((0..200).all(|_| shop.next_order().extra.is_none()));
+        shop.day = 3;
+        let multi: Vec<Order> = (0..400).map(|_| shop.next_order()).filter(|o| o.extra.is_some()).collect();
+        let rate = multi.len() as f32 / 400.0;
+        assert!((0.12..0.35).contains(&rate), "oran {rate}");
+        let o = multi[0];
+        assert_eq!(o.price(), o.wants.price() + o.extra.unwrap().price());
+        assert!(o.accepts(o.wants, None) && o.accepts(o.extra.unwrap(), None));
+        assert!(o.accepts(o.extra.unwrap(), Some(o.wants)));
+        assert!(!o.accepts(o.wants, Some(o.wants)) || o.wants == o.extra.unwrap());
+        // iki kalemin fiyatı birlikte ödenir
+        let sale = shop.sell(&o, 0.0);
+        assert_eq!(sale.price, o.price());
+
+        // yükseltmeler: bir kez, parayla
+        let mut shop = Shop::new(1);
+        assert!(!shop.buy_upgrade(Upgrade::Bell));
+        shop.wallet = 500;
+        assert!(shop.buy_upgrade(Upgrade::Bell));
+        assert!(!shop.buy_upgrade(Upgrade::Bell));
+        assert_eq!(shop.wallet, 500 - Upgrade::Bell.cost());
+        assert_eq!(shop.thief_grab(), THIEF_GRAB[1]);
+        let calm = shop.next_order();
+        assert!(shop.buy_upgrade(Upgrade::Incense));
+        let o = shop.next_order();
+        assert!((o.patience / o.kind.patience() - INCENSE_PATIENCE).abs() < 1e-4, "{calm:?} {o:?}");
+        let gaps: f32 = (0..100).map(|_| shop.next_gap()).sum();
+        assert!(shop.buy_upgrade(Upgrade::Lantern));
+        let lit: f32 = (0..100).map(|_| shop.next_gap()).sum();
+        assert!(lit < gaps * 0.7);
+    }
+
+    #[test]
     fn save_round_trip() {
         let mut shop = Shop::new(42);
         for _ in 0..5 {
@@ -842,11 +1004,13 @@ mod tests {
         shop.strikes = 2;
         shop.stock = [1, 0, 7, 3, 9, 2];
         shop.blood_moon = true;
+        shop.upgrades = [true, false, true, false];
         for phase in [SavePhase::Morning, SavePhase::Night] {
             let (mut back, p) = Shop::from_save(&shop.to_save(phase)).expect("kayıt okunmalı");
             assert_eq!(p, phase);
             assert_eq!((back.day, back.wallet, back.strikes, back.stock), (4, 123, 2, shop.stock));
             assert!(back.blood_moon);
+            assert_eq!(back.upgrades, [true, false, true, false]);
             assert_eq!(back.open(), phase == SavePhase::Morning);
             // aynı zar dizisi: yüklenen oyun kaydedilenle aynı müşterileri getirir
             let mut orig = shop.clone();
