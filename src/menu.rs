@@ -266,10 +266,11 @@ fn copy(c: &Copy, lang: Lang) -> &'static str {
     }
 }
 
-fn visible_items(started: bool) -> Vec<Item> {
+/// "Devam et" oyun sürerken ya da diskte kayıt varken görünür.
+fn visible_items(can_continue: bool) -> Vec<Item> {
     ITEMS
         .into_iter()
-        .filter(|i| *i != Item::Continue || started)
+        .filter(|i| *i != Item::Continue || can_continue)
         .collect()
 }
 
@@ -298,7 +299,9 @@ pub fn input(
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     shot: Res<crate::Shot>,
     mut reset: MessageWriter<NewGame>,
+    mut load: MessageWriter<LoadGame>,
     day_over: Res<crate::DayOver>,
+    save: Res<crate::save::SaveFile>,
 ) {
     if shot.active() {
         return;
@@ -332,7 +335,7 @@ pub fn input(
             }
         }
         Screen::Menu => {
-            let items = visible_items(started.0);
+            let items = visible_items(started.0 || save.exists);
             let up = keys.just_pressed(KeyCode::KeyW) || keys.just_pressed(KeyCode::ArrowUp);
             let down = keys.just_pressed(KeyCode::KeyS) || keys.just_pressed(KeyCode::ArrowDown);
             if up || down {
@@ -370,13 +373,18 @@ pub fn input(
             }
             match chosen {
                 Some(Item::Continue) => {
+                    if !started.0 {
+                        // açılışta: kayıttan yükle
+                        load.write(LoadGame);
+                        started.0 = true;
+                        sfx.play(Cue::DayEnd, 0.5, 0.7);
+                    }
                     *screen = Screen::Playing;
                     set_cursor(&mut cursor, day_over.0.is_none());
                 }
                 Some(Item::NewGame) => {
-                    if started.0 {
-                        reset.write(NewGame);
-                    }
+                    // eski kayıt silinir, birinci gün kaydedilir
+                    reset.write(NewGame);
                     started.0 = true;
                     *screen = Screen::Prologue(0);
                     sfx.play(Cue::DayEnd, 0.5, 0.7);
@@ -412,6 +420,7 @@ pub fn new_game(
     mut speech: ResMut<crate::Speech>,
     mut queue: ResMut<crate::customer::Queue>,
     mut holding: ResMut<crate::player::Holding>,
+    mut save: ResMut<crate::save::SaveFile>,
     actors: Query<
         Entity,
         Or<(
@@ -436,6 +445,42 @@ pub fn new_game(
     for e in &actors {
         commands.entity(e).despawn();
     }
+    save.delete();
+    save.write(&shop.0, crate::rules::SavePhase::Morning);
+}
+
+/// Açılışta "Devam et": dükkân kayıttan gelir. Gece kaydıysa toptancı açılır.
+#[derive(Message)]
+pub struct LoadGame;
+
+pub fn load_game(
+    mut events: MessageReader<LoadGame>,
+    save: Res<crate::save::SaveFile>,
+    mut shop: ResMut<crate::ShopRes>,
+    mut over: ResMut<crate::DayOver>,
+    mut wholesale: ResMut<crate::Wholesale>,
+    mut story: ResMut<Story>,
+    mut queue: ResMut<crate::customer::Queue>,
+) {
+    if events.read().count() == 0 {
+        return;
+    }
+    let Some((loaded, phase)) = save.load() else {
+        warn!("kayıt okunamadı; yeni dükkân açılıyor");
+        return;
+    };
+    shop.0 = loaded;
+    story.reset();
+    queue.wait = 1.5;
+    if phase == crate::rules::SavePhase::Night {
+        // bugünün konuşması yapıldı; Enter ile ertesi sabah
+        story.told = shop.0.day;
+        over.0 = Some(shop.0.report());
+        wholesale.0 = true;
+    } else {
+        over.0 = None;
+        wholesale.0 = false;
+    }
 }
 
 /// Ekrana göre görünürlük ve metinler.
@@ -443,6 +488,7 @@ pub fn new_game(
 pub fn show(
     screen: Res<Screen>,
     started: Res<Started>,
+    save: Res<crate::save::SaveFile>,
     focus: Res<Focus>,
     lang: Res<Lang>,
     mut boxes: ParamSet<(
@@ -484,7 +530,7 @@ pub fn show(
     set(&mut boxes.p2(), vis(s == Screen::Menu));
     set(&mut boxes.p3(), vis(matches!(s, Screen::Prologue(_))));
 
-    let shown = visible_items(started.0);
+    let shown = visible_items(started.0 || save.exists);
     let focused = shown.get(focus.0.min(shown.len() - 1)).copied();
     for (item, mut node, children) in &mut items {
         let display = if shown.contains(item) {
@@ -541,7 +587,9 @@ mod tests {
             .insert_resource(Lang::Tr)
             .insert_resource(Sfx::silent())
             .insert_resource(crate::Shot { path: None, stage: 0 })
+            .insert_resource(crate::save::SaveFile::none())
             .add_message::<NewGame>()
+            .add_message::<LoadGame>()
             .init_resource::<crate::DayOver>()
             .add_systems(Update, input);
         app.world_mut().spawn((CursorOptions::default(), PrimaryWindow));
@@ -597,13 +645,44 @@ mod tests {
         assert_eq!(*app.world().resource::<Lang>(), Lang::En);
 
         // başlamış oyunda yeni oyun sıfırlama mesajı gönderir, önsöze döner
+        let before = app.world().resource::<Messages<NewGame>>().len();
         tap(&mut app, KeyCode::KeyW);
         tap(&mut app, KeyCode::Enter);
         assert_eq!(screen(&app), Screen::Prologue(0));
-        assert_eq!(app.world().resource::<Messages<NewGame>>().len(), 1);
+        assert_eq!(app.world().resource::<Messages<NewGame>>().len(), before + 1);
 
         // önsöz Esc ile geçilir
         tap(&mut app, KeyCode::Escape);
         assert_eq!(screen(&app), Screen::Playing);
+    }
+
+    /// Diskte gece kaydı varken açılış: "Devam et" ilk seçenek, dükkânı
+    /// kayıttan getirir ve gece toptancısını açar.
+    #[test]
+    fn continue_loads_night_save() {
+        use crate::rules::{SavePhase, Shop};
+        let dir = std::env::temp_dir().join(format!("infernal-till-menu-{}", std::process::id()));
+        let path = dir.join("kayit.txt");
+        let mut shop = Shop::new(5);
+        shop.day = 6;
+        shop.wallet = 77;
+        crate::save::SaveFile::at(path.clone()).write(&shop, SavePhase::Night);
+
+        let mut app = app();
+        app.insert_resource(crate::save::SaveFile::at(path))
+            .insert_resource(crate::ShopRes(Shop::new(1)))
+            .init_resource::<crate::Wholesale>()
+            .insert_resource(Story::new(true))
+            .insert_resource(crate::customer::Queue { wait: 0.0 })
+            .add_systems(Update, load_game.after(input));
+        tap(&mut app, KeyCode::KeyA);
+        tap(&mut app, KeyCode::Enter);
+        assert_eq!(screen(&app), Screen::Playing);
+        let w = app.world();
+        assert_eq!((w.resource::<crate::ShopRes>().0.day, w.resource::<crate::ShopRes>().0.wallet), (6, 77));
+        assert!(w.resource::<crate::Wholesale>().0);
+        assert!(w.resource::<crate::DayOver>().0.is_some());
+        assert_eq!(w.resource::<Story>().told, 6);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

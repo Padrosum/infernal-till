@@ -156,7 +156,7 @@ pub struct DayReport {
     pub strikes: u32,
     /// Gün sonu sayımında çıkan sahte ruhlar (kazançtan düşüldü).
     pub counterfeit: u32,
-    /// Yönetime ödenen haraç (kota kadar, kasada ne varsa).
+    /// Yönetime ödenen haraç (kotanın `TRIBUTE_PCT` yüzdesi, kasada ne varsa).
     pub tribute: u32,
     /// Hırsız impin kaptığı ürün sayısı.
     pub stolen: u32,
@@ -234,9 +234,23 @@ pub const THEFT: u32 = 2;
 /// Gün uzunluğu (sn).
 pub const DAY_LENGTH: f32 = 150.0;
 
+/// Hikâye günleri (1–8) yumuşak artar, sonrası sertleşir.
 pub fn quota_for(day: u32) -> u32 {
-    200 + 150 * day.saturating_sub(1)
+    let d = day.saturating_sub(1);
+    let late = day.saturating_sub(STORY_DAYS);
+    QUOTA_BASE + QUOTA_STEP * d + QUOTA_LATE * late
 }
+
+/// İlk günün kotası.
+pub const QUOTA_BASE: u32 = 200;
+/// Her gün kotaya eklenen.
+pub const QUOTA_STEP: u32 = 40;
+/// Hikâye bittikten sonra her gün ayrıca eklenen.
+pub const QUOTA_LATE: u32 = 80;
+/// Hikâyenin gün başı konuşmaları bu güne kadar.
+pub const STORY_DAYS: u32 = 8;
+/// Yönetimin haracı: kotanın yüzdesi (kasada ne varsa).
+pub const TRIBUTE_PCT: u32 = 50;
 
 #[derive(Clone, Debug)]
 pub struct Shop {
@@ -462,7 +476,7 @@ impl Shop {
         if self.earned < self.quota() {
             self.strikes += 1;
         }
-        let tribute = self.wallet.min(self.quota());
+        let tribute = self.wallet.min(self.quota() * TRIBUTE_PCT / 100);
         self.wallet -= tribute;
         DayReport { tribute, ..self.report() }
     }
@@ -498,6 +512,86 @@ impl Shop {
     }
 }
 
+/// Kaydın hangi anda alındığı.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavePhase {
+    /// Gün başı: dükkân açılmak üzere.
+    Morning,
+    /// Gün kapandı, haraç ödendi; gece toptancısı açık.
+    Night,
+}
+
+const SAVE_MAGIC: &str = "infernal-till-kayit 1";
+
+impl Shop {
+    /// Kaydı düz metin (anahtar=değer) olarak yazar. Gün ortası kaydedilmez:
+    /// yalnız sabah ve gece, sahnede müşteri yokken.
+    pub fn to_save(&self, phase: SavePhase) -> String {
+        let stock: Vec<String> = self.stock.iter().map(u32::to_string).collect();
+        let last = self
+            .last
+            .map_or("-".to_string(), |(k, p)| format!("{},{}", k.index(), p.index()));
+        format!(
+            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nrng={}\nlast={last}\n",
+            match phase {
+                SavePhase::Morning => "morning",
+                SavePhase::Night => "night",
+            },
+            self.day,
+            self.wallet,
+            self.strikes,
+            stock.join(","),
+            self.rng,
+        )
+    }
+
+    /// Kaydı okur; bozuk ya da başka sürümün kaydıysa `None`.
+    pub fn from_save(text: &str) -> Option<(Shop, SavePhase)> {
+        let mut lines = text.lines();
+        if lines.next()?.trim() != SAVE_MAGIC {
+            return None;
+        }
+        let mut shop = Shop::new(1);
+        let mut phase = None;
+        for line in lines {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "phase" => {
+                    phase = match value {
+                        "morning" => Some(SavePhase::Morning),
+                        "night" => Some(SavePhase::Night),
+                        _ => return None,
+                    }
+                }
+                "day" => shop.day = value.parse().ok().filter(|d| *d >= 1)?,
+                "wallet" => shop.wallet = value.parse().ok()?,
+                "strikes" => shop.strikes = value.parse().ok().filter(|s| *s < MAX_STRIKES)?,
+                "stock" => {
+                    let v: Vec<u32> = value.split(',').map(|n| n.parse().ok()).collect::<Option<_>>()?;
+                    shop.stock = v.try_into().ok()?;
+                }
+                "rng" => shop.rng = value.parse().ok().filter(|r| *r != 0)?,
+                "last" if value != "-" => {
+                    let (k, p) = value.split_once(',')?;
+                    let k = *CustomerKind::ALL.get(k.parse::<usize>().ok()?)?;
+                    let p = *Product::ALL.get(p.parse::<usize>().ok()?)?;
+                    shop.last = Some((k, p));
+                }
+                _ => {}
+            }
+        }
+        let phase = phase?;
+        if phase == SavePhase::Night {
+            // dükkân kapalı: gece toptancısı açılır
+            shop.time_left = 0.0;
+        }
+        Some((shop, phase))
+    }
+}
+
 /// Tohumu karıştırır: yakın saat değerleri bile farklı diziler versin.
 fn splitmix(seed: u64) -> u64 {
     let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -513,7 +607,10 @@ mod tests {
     #[test]
     fn quota_grows() {
         assert_eq!(quota_for(1), 200);
-        assert_eq!(quota_for(3), 500);
+        assert_eq!(quota_for(3), 280);
+        assert_eq!(quota_for(STORY_DAYS), 480);
+        // hikâyeden sonra her gün daha sert artar
+        assert_eq!(quota_for(STORY_DAYS + 1) - quota_for(STORY_DAYS), 120);
     }
 
     #[test]
@@ -632,15 +729,15 @@ mod tests {
         let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
         assert_eq!((r.earned, r.counterfeit), (300, 100));
         assert!(r.met());
-        assert_eq!(r.tribute, 200);
-        assert_eq!(shop.wallet, 100);
+        assert_eq!(r.tribute, 100);
+        assert_eq!(shop.wallet, 200);
         // sahte sayılmasaydı kota tutardı, sayılınca tutmaz
         let mut shop = Shop::new(2);
         shop.credit(Sale { price: 150, tip: 0 }, false);
         shop.credit(Sale { price: 100, tip: 0 }, true);
         let r = shop.tick(DAY_LENGTH + 1.0).unwrap();
         assert!(!r.met());
-        assert_eq!((r.strikes, r.tribute, shop.wallet), (1, 150, 0));
+        assert_eq!((r.strikes, r.tribute, shop.wallet), (1, 100, 50));
     }
 
     #[test]
@@ -679,6 +776,42 @@ mod tests {
         assert!((orbs - ORB_CHANCE).abs() < 0.05);
         let (_, accountant) = fake_rate(CustomerKind::Accountant);
         assert!(hooded > 0.45 && accountant < 0.2);
+    }
+
+    #[test]
+    fn save_round_trip() {
+        let mut shop = Shop::new(42);
+        for _ in 0..5 {
+            shop.next_order();
+        }
+        shop.day = 4;
+        shop.wallet = 123;
+        shop.strikes = 2;
+        shop.stock = [1, 0, 7, 3, 9, 2];
+        for phase in [SavePhase::Morning, SavePhase::Night] {
+            let (mut back, p) = Shop::from_save(&shop.to_save(phase)).expect("kayıt okunmalı");
+            assert_eq!(p, phase);
+            assert_eq!((back.day, back.wallet, back.strikes, back.stock), (4, 123, 2, shop.stock));
+            assert_eq!(back.open(), phase == SavePhase::Morning);
+            // aynı zar dizisi: yüklenen oyun kaydedilenle aynı müşterileri getirir
+            let mut orig = shop.clone();
+            for _ in 0..20 {
+                assert_eq!(back.next_order(), orig.next_order());
+            }
+        }
+    }
+
+    #[test]
+    fn broken_saves_are_rejected() {
+        let good = Shop::new(3).to_save(SavePhase::Morning);
+        assert!(Shop::from_save(&good).is_some());
+        assert!(Shop::from_save("").is_none());
+        assert!(Shop::from_save(&good.replace("kayit 1", "kayit 9")).is_none());
+        assert!(Shop::from_save(&good.replace("phase=morning", "phase=noon")).is_none());
+        assert!(Shop::from_save(&good.replace("day=1", "day=x")).is_none());
+        assert!(Shop::from_save(&good.replace("stock=5,5,5,5,5,5", "stock=5,5")).is_none());
+        // kovulmuş dükkâncının kaydı geçersiz
+        assert!(Shop::from_save(&good.replace("strikes=0", "strikes=3")).is_none());
     }
 
     #[test]

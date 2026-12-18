@@ -142,7 +142,9 @@ pub fn flow(
         .unwrap_or(crate::world::EYE);
     let dt = time.delta_secs();
     let open = shop.0.open() && day_over.0.is_none() && !story.telling();
-    if open && customers.is_empty() {
+    // tezgâh boşalınca (önceki müşteri çıkışa yürürken) sıradaki yola çıkar
+    let counter_free = customers.iter().all(|(_, c, _)| c.step == Step::Leaving);
+    if open && counter_free {
         queue.wait -= dt;
         if queue.wait <= 0.0 {
             let mut order = shop.0.next_order();

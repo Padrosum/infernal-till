@@ -9,6 +9,8 @@
 // Bevy sistemleri parametrelerini tek tek ister; sınır burada anlamsız.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+#[cfg(test)]
+mod balance;
 mod customer;
 mod hud;
 mod lang;
@@ -17,6 +19,7 @@ mod orb;
 mod player;
 mod ps2;
 mod rules;
+mod save;
 mod sound;
 mod story;
 mod thief;
@@ -187,8 +190,10 @@ fn main() {
         })
         .insert_resource(screen)
         .insert_resource(menu::Started(shot_mode))
+        .insert_resource(save::SaveFile::new(shot_mode))
         .insert_resource(story::Story::new(story_on))
         .add_message::<menu::NewGame>()
+        .add_message::<menu::LoadGame>()
         .init_resource::<DayOver>()
         .init_resource::<Wholesale>()
         .init_resource::<thief::Plan>()
@@ -232,6 +237,7 @@ fn main() {
                 (
                     menu::input,
                     menu::new_game,
+                    menu::load_game,
                     menu::show,
                     hud::update,
                     hud::wholesale_view,
@@ -292,6 +298,7 @@ fn clock(
     story: Res<story::Story>,
     mouse: Res<ButtonInput<MouseButton>>,
     cards: Query<(&hud::Card, &bevy::ui::RelativeCursorPosition)>,
+    mut save: ResMut<save::SaveFile>,
 ) {
     if over.0.is_some() {
         let enter = keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter);
@@ -329,6 +336,7 @@ fn clock(
                 shop.0.start_next_day();
                 wholesale.0 = false;
                 over.0 = None;
+                save.write(&shop.0, rules::SavePhase::Morning);
             }
         } else if enter {
             if shop.0.fired() {
@@ -336,6 +344,7 @@ fn clock(
                 let seed = shop.0.roll(usize::MAX) as u64;
                 shop.0 = rules::Shop::new(seed);
                 over.0 = None;
+                save.write(&shop.0, rules::SavePhase::Morning);
             } else {
                 wholesale.0 = true;
             }
@@ -349,6 +358,12 @@ fn clock(
     let before = shop.0.time_left.ceil();
     if let Some(report) = shop.0.tick(time.delta_secs()) {
         over.0 = Some(report);
+        // kovulan dükkâncının kaydı kalmaz; yoksa gece kaydı (toptancıdan önce)
+        if report.fired() {
+            save.delete();
+        } else {
+            save.write(&shop.0, rules::SavePhase::Night);
+        }
         sfx.play(sound::Cue::DayEnd, 0.9, 1.0);
     } else if shop.0.time_left.ceil() < before && before <= 10.0 {
         // son on saniye tıkırdar
