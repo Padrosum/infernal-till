@@ -68,10 +68,17 @@ anlatısına dayanır.
   kırılır, sahteyi kabul edersen gün sonunda kasadan düşer.
 - **Hırsız imp.** Tezgâhtaki yığınlara uçar; dört saniye içinde tıklamazsan iki
   ürün kapar.
-- **Kota, haraç, ihtar.** Her gün kota büyür. Gün sonunda haraç kesilir; üç
-  ihtarda kovulursun.
-- **PS2 görünümü.** Düşük çözünürlüklü tuval, 15 bit renk, Bayer dither; bütün
-  modeller ve arayüz simgeleri oyuna özel üretildi, sesler prosedürel.
+- **Kota, haraç, ihtar.** Her gün kota büyür. Gün sonunda kotanın yarısı haraç
+  olarak kesilir, kalanla gece stok alırsın; üç ihtarda kovulursun. Sekiz günlük
+  hikâyeden sonra kota sertleşir: ne kadar dayanabilirsin?
+- **Kızıl Ay.** Üçüncü günden itibaren bazı sabahlar gök kan rengine döner:
+  kan yağmuru yağar, koro duyulur. O gün müşteriler telaşlıdır, zamma kolay
+  razı olur, ama sahte ruh da boldur.
+- **Otomatik kayıt.** Her sabah ve her gece kaydedilir; menüden "Devam et".
+  Kovulursan kayıt da gider.
+- **PS2 görünümü.** Düşük çözünürlüklü tuval, 15 bit renk, Bayer dither; havada
+  kıvılcım ve kül. Bütün modeller ve arayüz simgeleri oyuna özel üretildi; sesler
+  ve üç katmanlı müzik (org, kalp atışı, Kızıl Ay korosu) prosedürel.
 
 ## Kontroller
 
@@ -108,7 +115,9 @@ and shoo away the thieving imp. At night, pay your tribute and restock from
 Mammon's wholesale. Miss the quota three times and you are fired. Each
 morning someone drops by before opening: your file clerk, Mammon himself, a
 veteran of the War in Heaven, Baal's envoy, and a stranger who makes flowers
-bloom in the sulphur. Linux (AppImage) and Windows (installer). Switch the
+bloom in the sulphur. Some mornings the Red Moon rises: blood rain, a choir,
+hurried customers and plenty of fake souls. Progress saves every morning and
+night. Linux (AppImage) and Windows (installer). Switch the
 language to English from the main menu.
 
 ## Geliştirme
@@ -131,6 +140,8 @@ Ortam değişkenleri:
 | `INFERNAL_SHOT_SCREEN=title\|menu\|prologue\|story` | Çekimde giriş, menü, önsöz kartı (`INFERNAL_SHOT_CARD=0..5`) ya da gün başı konuşması |
 | `INFERNAL_SHOT_DAY=6` | Çekimde günü seçer (gün başı konuşmasıyla birlikte) |
 | `INFERNAL_SHOT_YAW=3.14` | Çekimde arkaya, duvar rafına bak |
+| `INFERNAL_SHOT_MOON=1` | Çekimde Kızıl Ay günü |
+| `INFERNAL_SAVE_DIR=klasör` | Kayıt yeri (varsayılan Linux'ta `~/.local/share/infernal-till`, Windows'ta `%APPDATA%\InfernalTill`) |
 | `INFERNAL_RES=480x360` | PS2 tuval çözünürlüğünü zorlar |
 | `INFERNAL_FPS=1` | Beş saniyede bir kare hızı |
 | `INFERNAL_NOFX=1` | PS2 son işlemini kapatır |
@@ -181,14 +192,16 @@ python3 tools/ui_lint.py      # uzun tire, palet ve WCAG kontrast denetimi
 - **Faz 0 · İskelet** ✅ tezgâh, FPS bakış, PS2 hattı, al-ver, 3 müşteri, gün/kota
 - **Faz 0.5 · Çeşitlilik** ✅ 6 ürün, 7 müşteri tipi, rastgele replikler, arka raf
 - **Faz 1 · Çekirdek döngü** 🔨 kota kaçınca ihtar, 3. ihtarda kovulma ✅; R ile zam/pazarlık
-  (müşteri tipine göre kabul, ret, çekip gitme) ✅; 10 dakikalık eğlence testi ve denge ayarı
+  (müşteri tipine göre kabul, ret, çekip gitme) ✅; bot benzetimiyle denge ✅
+  (`cargo test --release denge -- --ignored --nocapture`); 10 dakikalık eğlence testi
 - **Faz 2 · Derinlik** ✅ sınırlı stok, gün sonu haracı, gece toptancısı (Mammon Toptan);
   ödemelerin %40'ı ruh küresiyle, sahtesinin kusuru muayenede görülür (yeşil ışık, çatlak,
   "LİMBO" damgası, titreme); 2. günden itibaren hırsız imp
-- **Faz 3 · Atmosfer**: ses, müşteri animasyonları, daha fazla diyalog
+- **Faz 3 · Atmosfer** 🔨 kıvılcım ve kül, Kızıl Ay (kan yağmuru, kızıl sis, koro), üç katmanlı
+  müzik, gerilimde daralan vinyet ✅; müşteri animasyonları
 - **Faz 4 · İçerik** 🔨 giriş ekranı, ana menü, önsöz ✅; 8 günlük gün başı konuşmaları ve
   günle açılan müşteri dedikoduları ✅; kampanyanın sonu, olaylar
-- **Faz 5 · Yayın**: ayarlar, kayıt, gamepad, itch.io demosu
+- **Faz 5 · Yayın** 🔨 otomatik kayıt ✅; ayarlar, gamepad, itch.io demosu
 
 Fontlar: Noto (SIL OFL, `assets/fonts/OFL.txt`).
 

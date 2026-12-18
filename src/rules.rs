@@ -231,6 +231,15 @@ pub const START_STOCK: u32 = 5;
 /// Hırsız imp bir seferde en çok bu kadar kapar.
 pub const THEFT: u32 = 2;
 
+/// Kızıl Ay olasılığı (3. günden itibaren, her sabah).
+pub const BLOOD_MOON_CHANCE: f32 = 0.25;
+/// Kızıl Ay'da sabır çarpanı.
+pub const BLOOD_MOON_PATIENCE: f32 = 0.75;
+/// Kızıl Ay'da zam toleransına eklenen.
+pub const BLOOD_MOON_HAGGLE: f32 = 0.2;
+/// Kızıl Ay'da sahte ruh olasılığına eklenen.
+pub const BLOOD_MOON_FAKES: f32 = 0.1;
+
 /// Gün uzunluğu (sn).
 pub const DAY_LENGTH: f32 = 150.0;
 
@@ -268,6 +277,8 @@ pub struct Shop {
     pub counterfeit: u32,
     pub stolen: u32,
     pub bounty: u32,
+    /// Kızıl Ay günü: müşteriler telaşlı (sabır az), zamma kolay razı, sahte ruh bol.
+    pub blood_moon: bool,
     rng: u64,
     last: Option<(CustomerKind, Product)>,
 }
@@ -286,6 +297,7 @@ impl Shop {
             counterfeit: 0,
             stolen: 0,
             bounty: 0,
+            blood_moon: false,
             rng: splitmix(seed) | 1,
             last: None,
         }
@@ -329,7 +341,8 @@ impl Shop {
             .collect();
         let wants = Product::ALL[self.pick(&weights)];
         self.last = Some((kind, wants));
-        Order { kind, wants, patience: kind.patience() }
+        let rush = if self.blood_moon { BLOOD_MOON_PATIENCE } else { 1.0 };
+        Order { kind, wants, patience: kind.patience() * rush }
     }
 
     /// 0..n arası rastgele sayı (replik seçimi gibi işler için).
@@ -372,7 +385,8 @@ impl Shop {
         if self.unit() >= ORB_CHANCE {
             return Payment::Coins;
         }
-        let chance = (kind.shadiness() + 0.03 * (self.day - 1) as f32).min(0.8);
+        let moon = if self.blood_moon { BLOOD_MOON_FAKES } else { 0.0 };
+        let chance = (kind.shadiness() + 0.03 * (self.day - 1) as f32 + moon).min(0.8);
         let fake = (self.unit() < chance).then(|| Flaw::ALL[self.roll(Flaw::ALL.len())]);
         Payment::Orb { fake }
     }
@@ -434,7 +448,7 @@ impl Shop {
             return Haggle::Accept(Self::list_sale(order, left));
         }
         let steps = (markup / 25) as i32;
-        let chance = order.kind.haggle_tolerance().powi(steps);
+        let chance = self.tolerance(order.kind).powi(steps);
         if self.unit() < chance {
             return Haggle::Accept(Sale { price: marked_up(order.wants.price(), markup), tip: 0 });
         }
@@ -444,6 +458,12 @@ impl Shop {
         } else {
             Haggle::Refuse
         }
+    }
+
+    /// Bugün bu tipin %25 zamma razı olma olasılığı (Kızıl Ay'da artar).
+    pub fn tolerance(&self, kind: CustomerKind) -> f32 {
+        let t = kind.haggle_tolerance();
+        if self.blood_moon { (t + BLOOD_MOON_HAGGLE).min(0.95) } else { t }
     }
 
     /// 0..1 arası rastgele sayı.
@@ -509,6 +529,9 @@ impl Shop {
         self.served = 0;
         self.lost = 0;
         self.time_left = DAY_LENGTH;
+        // Kızıl Ay: 3. günden itibaren, arka arkaya iki gün olmaz
+        let was = self.blood_moon;
+        self.blood_moon = self.day >= 3 && !was && self.unit() < BLOOD_MOON_CHANCE;
     }
 }
 
@@ -532,7 +555,7 @@ impl Shop {
             .last
             .map_or("-".to_string(), |(k, p)| format!("{},{}", k.index(), p.index()));
         format!(
-            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nrng={}\nlast={last}\n",
+            "{SAVE_MAGIC}\nphase={}\nday={}\nwallet={}\nstrikes={}\nstock={}\nmoon={}\nrng={}\nlast={last}\n",
             match phase {
                 SavePhase::Morning => "morning",
                 SavePhase::Night => "night",
@@ -541,6 +564,7 @@ impl Shop {
             self.wallet,
             self.strikes,
             stock.join(","),
+            u8::from(self.blood_moon),
             self.rng,
         )
     }
@@ -573,6 +597,7 @@ impl Shop {
                     let v: Vec<u32> = value.split(',').map(|n| n.parse().ok()).collect::<Option<_>>()?;
                     shop.stock = v.try_into().ok()?;
                 }
+                "moon" => shop.blood_moon = value == "1",
                 "rng" => shop.rng = value.parse().ok().filter(|r| *r != 0)?,
                 "last" if value != "-" => {
                     let (k, p) = value.split_once(',')?;
@@ -779,6 +804,34 @@ mod tests {
     }
 
     #[test]
+    fn blood_moon_days() {
+        let mut moons = 0;
+        for seed in 0..400 {
+            let mut shop = Shop::new(seed);
+            let mut prev = false;
+            for _ in 0..20 {
+                shop.start_next_day();
+                if shop.blood_moon {
+                    assert!(shop.day >= 3, "Kızıl Ay erken geldi");
+                    assert!(!prev, "arka arkaya Kızıl Ay");
+                    moons += 1;
+                }
+                prev = shop.blood_moon;
+            }
+        }
+        // 3.–21. günlerde kabaca beşte bir
+        let rate = moons as f32 / (400.0 * 19.0);
+        assert!((0.12..0.28).contains(&rate), "oran {rate}");
+
+        let mut shop = Shop::new(1);
+        shop.blood_moon = true;
+        let o = shop.next_order();
+        assert!((o.patience - o.kind.patience() * BLOOD_MOON_PATIENCE).abs() < 1e-4);
+        assert!(shop.tolerance(CustomerKind::Imp) > CustomerKind::Imp.haggle_tolerance());
+        assert!(shop.tolerance(CustomerKind::Accountant) <= 0.95);
+    }
+
+    #[test]
     fn save_round_trip() {
         let mut shop = Shop::new(42);
         for _ in 0..5 {
@@ -788,10 +841,12 @@ mod tests {
         shop.wallet = 123;
         shop.strikes = 2;
         shop.stock = [1, 0, 7, 3, 9, 2];
+        shop.blood_moon = true;
         for phase in [SavePhase::Morning, SavePhase::Night] {
             let (mut back, p) = Shop::from_save(&shop.to_save(phase)).expect("kayıt okunmalı");
             assert_eq!(p, phase);
             assert_eq!((back.day, back.wallet, back.strikes, back.stock), (4, 123, 2, shop.stock));
+            assert!(back.blood_moon);
             assert_eq!(back.open(), phase == SavePhase::Morning);
             // aynı zar dizisi: yüklenen oyun kaydedilenle aynı müşterileri getirir
             let mut orig = shop.clone();

@@ -238,6 +238,13 @@ impl Lang {
         }
     }
 
+    pub fn blood_moon(self) -> &'static str {
+        match self {
+            Lang::Tr => "KIZIL AY",
+            Lang::En => "RED MOON",
+        }
+    }
+
     pub fn day(self) -> &'static str {
         match self {
             Lang::Tr => "GÜN",

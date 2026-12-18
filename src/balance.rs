@@ -124,7 +124,7 @@ fn play_day(shop: &mut Shop, skill: Skill, dice: &mut Dice) -> DayReport {
             }
             left -= spent;
             shop.take(order.wants);
-            let markup = if order.kind.haggle_tolerance() > skill.haggle_above {
+            let markup = if shop.tolerance(order.kind) > skill.haggle_above {
                 25
             } else {
                 0

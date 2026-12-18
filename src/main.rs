@@ -11,6 +11,7 @@
 
 #[cfg(test)]
 mod balance;
+mod atmos;
 mod customer;
 mod hud;
 mod lang;
@@ -206,6 +207,7 @@ fn main() {
             Startup,
             (
                 world::spawn_world,
+                atmos::setup,
                 customer::setup,
                 hud::setup,
                 menu::setup,
@@ -245,6 +247,7 @@ fn main() {
                     hud::captions,
                     hud::scale,
                     sound::play,
+                    sound::mix,
                 )
                     .chain(),
             )
@@ -254,6 +257,8 @@ fn main() {
             Update,
             (
                 world::animate,
+                atmos::weather,
+                atmos::motes,
                 world::no_view_shadows,
                 world::show_stock,
                 orb::animate,
@@ -276,6 +281,10 @@ fn shot_shop(seed: u64) -> Shop {
     {
         shop.strikes = rules::MAX_STRIKES - 1;
         shop.time_left = 3.0;
+    }
+    // `INFERNAL_SHOT_MOON=1`: Kızıl Ay günü
+    if std::env::var_os("INFERNAL_SHOT").is_some() && std::env::var_os("INFERNAL_SHOT_MOON").is_some() {
+        shop.blood_moon = true;
     }
     if let Some(day) = std::env::var("INFERNAL_SHOT_DAY")
         .ok()

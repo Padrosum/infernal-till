@@ -53,6 +53,12 @@ const fn l(who: Who, tr: &'static str, en: &'static str) -> Line {
 use CustomerKind as K;
 use Who::{Kind, Mammon, Stranger, You};
 
+/// Kızıl Ay sabahı iç ses: günün kuralını söyler.
+pub const BLOOD_MOON: (&str, &str) = (
+    "Gök kan rengi. Kızıl Ay doğdu: bugün herkes telaşlı, zamma çabuk razı olur. Ama kürelere dikkat; sahtesi bol.",
+    "The sky is the color of blood. The Red Moon has risen: everyone is in a hurry today and agrees to a markup quickly. But watch the orbs; fakes are everywhere.",
+);
+
 /// Yeni oyunun önsöz kartları.
 pub const PROLOGUE: &[(&str, &str)] = &[
     ("Öldün.", "You died."),
@@ -375,6 +381,9 @@ pub fn tell(
     if story.told != day {
         story.told = day;
         story.queue = beat(day).iter().map(|l| (l.who, l.tr, l.en)).collect();
+        if shop.0.blood_moon {
+            story.queue.push_back((You, BLOOD_MOON.0, BLOOD_MOON.1));
+        }
         if story.telling() {
             sfx.play(Cue::DayEnd, 0.35, 1.4);
         }

@@ -1,4 +1,4 @@
-//! Ses: döngülü lav ambiyansı ve olay sesleri. Sesler `tools/sfx.py` ile
+//! Ses: döngülü lav ambiyansı, üç katmanlı müzik ve olay sesleri. Sesler `tools/sfx.py` ile
 //! üretilir. `INFERNAL_MUTE=1` ve çekim modu hepsini keser.
 //!
 //! Oyun kodu sesi `Sfx::play` ile kuyruğa atar; tek bir sistem çalar.
@@ -106,8 +106,70 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, shot: Res<crate::
     };
     if !muted {
         commands.spawn((AudioPlayer::new(load("ambience")), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.55))));
+        for (layer, file) in [(Layer::Music, "music"), (Layer::Tension, "tension"), (Layer::Moon, "moon")] {
+            commands.spawn((
+                AudioPlayer::new(load(file)),
+                PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0)),
+                layer,
+            ));
+        }
     }
     commands.insert_resource(sfx);
+}
+
+/// Müzik katmanları; sesleri `mix` ile oyun durumuna göre değişir.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Layer {
+    /// Koyu org ve çanlar: hep çalar, menüde daha belirgin.
+    Music,
+    /// Kalp atışı: son saniyeler ve hırsız.
+    Tension,
+    /// Koro: Kızıl Ay günü.
+    Moon,
+}
+
+/// Katmanın hedef sesi (0..1).
+pub fn layer_volume(layer: Layer, playing: bool, moon: f32, tension: f32) -> f32 {
+    match layer {
+        Layer::Music => {
+            if playing {
+                0.22 * (1.0 - 0.6 * tension)
+            } else {
+                0.4
+            }
+        }
+        Layer::Tension => {
+            if playing {
+                0.55 * tension
+            } else {
+                0.0
+            }
+        }
+        Layer::Moon => {
+            if playing {
+                0.35 * moon
+            } else {
+                0.0
+            }
+        }
+    }
+}
+
+pub fn mix(
+    time: Res<Time>,
+    screen: Res<crate::menu::Screen>,
+    weather: Res<crate::atmos::Weather>,
+    mut sinks: Query<(&Layer, &mut AudioSink)>,
+) {
+    let playing = *screen == crate::menu::Screen::Playing;
+    let k = (time.delta_secs() * 1.5).min(1.0);
+    for (layer, mut sink) in &mut sinks {
+        let want = layer_volume(*layer, playing, weather.moon, weather.tension);
+        let now = sink.volume().to_linear();
+        if (want - now).abs() > 0.002 {
+            sink.set_volume(Volume::Linear(now + (want - now) * k));
+        }
+    }
 }
 
 pub fn play(mut commands: Commands, mut sfx: ResMut<Sfx>) {
@@ -118,5 +180,25 @@ pub fn play(mut commands: Commands, mut sfx: ResMut<Sfx>) {
             AudioPlayer::new(handle),
             PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume)).with_speed(speed),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layers_follow_state() {
+        // menüde yalnız müzik
+        assert!(layer_volume(Layer::Music, false, 1.0, 1.0) > 0.0);
+        assert_eq!(layer_volume(Layer::Tension, false, 1.0, 1.0), 0.0);
+        assert_eq!(layer_volume(Layer::Moon, false, 1.0, 1.0), 0.0);
+        // sakin gün: koro ve kalp sessiz
+        assert_eq!(layer_volume(Layer::Moon, true, 0.0, 0.0), 0.0);
+        assert_eq!(layer_volume(Layer::Tension, true, 0.0, 0.0), 0.0);
+        // gerilimde kalp yükselir, müzik geri çekilir
+        assert!(layer_volume(Layer::Tension, true, 0.0, 1.0) > 0.4);
+        assert!(layer_volume(Layer::Music, true, 0.0, 1.0) < layer_volume(Layer::Music, true, 0.0, 0.0));
+        assert!(layer_volume(Layer::Moon, true, 1.0, 0.0) > 0.0);
     }
 }

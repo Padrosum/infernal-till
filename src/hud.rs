@@ -853,7 +853,15 @@ pub fn update(
     let waiting = customers.iter().find(|c| c.step == Step::Waiting);
     for (field, mut text, mut color) in &mut texts {
         let value = match field {
-            Field::Day => format!("{} {:02}", lang.day(), s.day),
+            Field::Day => {
+                // Kızıl Ay tehdit sayılır: kan rengi
+                color.0 = if s.blood_moon { BLOOD } else { BONE };
+                if s.blood_moon {
+                    format!("{} {:02} · {}", lang.day(), s.day, lang.blood_moon())
+                } else {
+                    format!("{} {:02}", lang.day(), s.day)
+                }
+            }
             Field::Quota => {
                 color.0 = if s.earned >= s.quota() { EMBER } else { BONE };
                 format!("{} {} / {}", lang.quota(), s.earned, s.quota())

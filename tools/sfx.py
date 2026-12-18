@@ -333,6 +333,121 @@ def voices():
     yield "glut_angry.wav", syllables(4, 60, rng, rough=1.1, glide=-0.3, formants=(280, 700))
 
 
+# ---------------------------------------------------------------- müzik
+# Üç dikişsiz döngü; oyun seslerini oyun içinde karıştırır (src/sound.rs):
+# music (hep), tension (son saniyeler, hırsız), moon (Kızıl Ay günü).
+
+def note(midi):
+    return 440.0 * 2 ** ((midi - 69) / 12)
+
+
+def loop_freq(f, seconds):
+    """Döngü süresinde tam tur atan en yakın frekans: başa sarınca tık olmaz."""
+    return round(f * seconds) / seconds
+
+
+def add_wrap(out, at, src, gain=1.0):
+    """Döngünün sonundan taşan kuyruk başa sarar: dikiş olmaz."""
+    n = len(out)
+    s0 = int(at * RATE)
+    for k, v in enumerate(src):
+        out[(s0 + k) % n] += v * gain
+
+
+def biquad_bp(src, freq, q):
+    """Bant geçiren süzgeç (RBJ); ünlü formantları için."""
+    w = TAU * freq / RATE
+    alpha = math.sin(w) / (2 * q)
+    b0, b2 = alpha, -alpha
+    a0, a1, a2 = 1 + alpha, -2 * math.cos(w), 1 - alpha
+    x1 = x2 = y1 = y2 = 0.0
+    out = []
+    for x in src:
+        y = (b0 * x + b2 * x2 - a1 * y1 - a2 * y2) / a0
+        x2, x1, y2, y1 = x1, x, y1, y
+        out.append(y)
+    return out
+
+
+def pad(freqs, seconds, rng, detune=0.004, bright=0.08):
+    """Yavaş açılıp kapanan org/yaylı yastığı: hafif kaydırılmış testere dalgalar."""
+    n = int(RATE * seconds)
+    out = [0.0] * n
+    for f in freqs:
+        for d in (-detune, 0.0, detune):
+            ph = rng.random()
+            step = f * (1 + d) / RATE
+            for i in range(n):
+                ph = (ph + step) % 1.0
+                out[i] += (2 * ph - 1)
+    out = lowpass(lowpass(out, bright), bright * 1.5)
+    for i in range(n):
+        out[i] *= math.sin(math.pi * i / n) ** 2  # yavaş giriş ve çıkış
+    return out
+
+
+def music():
+    """32 sn döngü, Frig re: bas re borusu, iki ölçüde bir değişen koyu
+    akorlar (Rem, Mi♭, Rem, Do), arada uzak çan notaları."""
+    rng = random.Random(21)
+    seconds = 32.0
+    out = [0.0] * int(RATE * seconds)
+    # bas boru: dalgalanan re
+    low, mid = loop_freq(note(26), seconds), loop_freq(note(38), seconds)
+    for i in range(len(out)):
+        t = i / RATE
+        out[i] += math.sin(TAU * low * t) * 0.5 * (0.8 + 0.2 * math.sin(TAU * t / 16))
+        out[i] += math.sin(TAU * mid * t) * 0.12
+    chords = [(50, 53, 57), (51, 55, 58), (50, 53, 57), (48, 52, 55)]
+    for k, chord in enumerate(chords):
+        # her akor 12 sn çalar, 8 sn arayla: komşular üst üste biner
+        add_wrap(out, k * 8.0 - 2.0, pad([note(m) for m in chord], 12.0, rng), 0.22)
+    bells = [(3.0, 74), (11.0, 75), (19.0, 74), (26.5, 69), (29.0, 70)]
+    for at, m in bells:
+        f = note(m)
+        b = ring(((f, 1.0), (f * 2.76, 0.35), (f * 5.4, 0.12)), 5.0, 0.9)
+        add_wrap(out, at, b, 0.10)
+    return out
+
+
+def tension():
+    """4 sn döngü, dakikada 90: kalp atışı (lub-dub) ve titreyen yüksek yaylı."""
+    rng = random.Random(22)
+    seconds = 4.0
+    out = [0.0] * int(RATE * seconds)
+    beat = 60 / 90
+    k = 0
+    while k * beat < seconds - 1e-6:
+        at = k * beat
+        add_wrap(out, at, thump(0.35, 48, 14, rng, grit=0.05, drop=0.8), 1.0)
+        add_wrap(out, at + 0.16, thump(0.3, 42, 16, rng, grit=0.04, drop=0.6), 0.7)
+        k += 1
+    n = len(out)
+    hi, hi2 = loop_freq(note(86), seconds), loop_freq(note(87), seconds)
+    for i in range(n):
+        t = i / RATE
+        trem = 0.5 + 0.5 * math.sin(TAU * 6.0 * t)  # 6 Hz, 4 sn'de tam 24 tur
+        out[i] += (math.sin(TAU * hi * t) + 0.6 * math.sin(TAU * hi2 * t)) * 0.07 * trem
+    return out
+
+
+def moon():
+    """16 sn döngü: Kızıl Ay korosu. Testere kaynak, "aa" ve "oo" formantları,
+    yavaş yükselip inen ünlüler."""
+    rng = random.Random(23)
+    seconds = 16.0
+    out = [0.0] * int(RATE * seconds)
+    for k, (chord, vowel) in enumerate([((45, 52, 57), (800, 1150)), ((46, 53, 58), (450, 800))]):
+        src = pad([note(m) for m in chord], 10.0, rng, detune=0.006, bright=0.5)
+        sung = [a + b for a, b in zip(biquad_bp(src, vowel[0], 4), biquad_bp(src, vowel[1], 5))]
+        add_wrap(out, k * 8.0 - 1.0, sung, 1.0)
+    # uzaktan damlayan kan
+    for _ in range(10):
+        at = rng.uniform(0, seconds)
+        add_wrap(out, at, ring(((rng.uniform(900, 1400), 1.0),), 0.25, 18), 0.15)
+    return out
+
+
 def main():
     write("ambience.wav", ambience(), peak=0.7)
     for k in range(4):
@@ -347,6 +462,9 @@ def main():
     write("day_end.wav", day_end(), peak=0.85)
     for name, samples in voices():
         write(name, samples, peak=0.8)
+    write("music.wav", music(), peak=0.7)
+    write("tension.wav", tension(), peak=0.7)
+    write("moon.wav", moon(), peak=0.7)
 
 
 if __name__ == "__main__":
